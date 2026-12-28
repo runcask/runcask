@@ -1,0 +1,374 @@
+package main
+
+import (
+	"context"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"project2app/internal/audit"
+	"project2app/internal/build"
+	"project2app/internal/jvm"
+	"project2app/internal/probe"
+	"project2app/internal/release"
+	"runtime"
+	"slices"
+	"strings"
+	"time"
+)
+
+type check struct {
+	Group, Label, Info string
+	OK                 bool
+}
+
+func regular(path string) bool {
+	st, e := os.Stat(path)
+	return e == nil && st.Mode().IsRegular() && st.Size() > 0
+}
+func (s *studio) checks() []check { return s.checksFor(false) }
+func (s *studio) checksFor(compiling bool) []check {
+	var result []check
+	tools := []string{}
+	p := s.v.Book.current()
+	scan := s.v.Scanned
+	if scan == nil || p == nil {
+		return nil
+	}
+	a := scan.Adapt
+	if a == nil || a.WebScript != "" && a.WebScript != "static" {
+		tools = append(tools, "node", a.Manager())
+	}
+	if a == nil || a.Tool == "maven" {
+		tools = append(tools, "mvn")
+	} else if a.Tool == "gradle" && (!a.Wrapper || !p.Online) {
+		tools = append(tools, "gradle")
+	}
+	needJDK := a == nil || a.Tool != "jar"
+	for _, svc := range scan.Services {
+		if svc.Tool != "jar" {
+			needJDK = true
+		}
+		name := ""
+		if svc.Tool == "maven" {
+			name = "mvn"
+		} else if svc.Tool == "gradle" && (!svc.Wrapper || !p.Online) {
+			name = "gradle"
+		}
+		if name != "" && !slices.Contains(tools, name) {
+			tools = append(tools, name)
+		}
+	}
+	if scan.UsesJDBC() {
+		err := jvm.CheckDrivers(jvm.Portable(), scan.DBKind)
+		msg := jvm.Portable()
+		if err != nil {
+			msg = err.Error()
+		}
+		result = append(result, check{"构建", "JDBC " + scan.DBKind, msg, err == nil})
+	}
+	for _, name := range tools {
+		binary := name
+		if name == "gradle" {
+			binary = jvm.Gradle(scan.JVM())
+			if scan.JVM() >= 25 {
+				name = "gradle9"
+			}
+		}
+		p, e := exec.LookPath(binary)
+		if e != nil {
+			p = "请安装并加入 PATH，再重新打开工作台"
+		}
+		result = append(result, check{"构建", name, p, e == nil})
+	}
+	files := []check{
+
+		{"导出", "Windows 启动器", filepath.Join(s.base, "bin/studio.exe"), false},
+		{"导出", "Windows 安装器", filepath.Join(s.base, "bin/setup-stub.exe"), false},
+	}
+	rt := scan
+	if !compiling && !s.v.NeedsBuild && s.v.Runtime != nil {
+		rt = s.v.Runtime
+	}
+	if needJDK {
+		files = append(files, check{"构建", fmt.Sprintf("JDK %d", scan.JVM()), filepath.Join(jvm.Home(scan.JVM(), s.cfg.JavaHome), "bin/javac"), false})
+	}
+	files = append(files, check{"运行", fmt.Sprintf("Java %d", rt.JVM()), filepath.Join(jvm.Home(rt.JVM(), s.cfg.JavaHome), "bin/java"), false})
+	mysql, cache := rt.MySQL(), rt.Adapt == nil || rt.Redis
+	if rt.PostgreSQL() {
+		for _, exe := range []string{"initdb", "postgres", "pg_ctl"} {
+			files = append(files, check{"运行", "PostgreSQL 17", filepath.Join(jvm.Portable(), "pg17", "bin", exe), false})
+		}
+		files = append(files, check{"导出", "pg17-windows.txz", filepath.Join(jvm.Portable(), "pg17-windows.txz"), false})
+	}
+	if mysql {
+		for _, name := range []string{"mysql", "mysqld"} {
+			files = append(files, check{"运行", name, filepath.Join(s.cfg.MySQLHome, "bin", name), false})
+		}
+	}
+	if cache {
+		files = append(files, check{"运行", "Redis", s.cfg.Cache, false})
+	}
+	jre := jvm.Windows(filepath.Join(s.base, "Windows-C2C/deps"), rt.JVM())
+	files = append(files, check{"导出", filepath.Base(jre), jre, false})
+	var deps []string
+	if mysql || p.Full {
+		deps = append(deps, "mysql.zip")
+	}
+	if cache || p.Full {
+		deps = append(deps, "dotnet.zip", "win-x64-based-readytorun.zip")
+	}
+	for _, n := range deps {
+		files = append(files, check{"导出", n, filepath.Join(s.base, "Windows-C2C/deps", n), false})
+	}
+	if !compiling {
+		s.v.Estimate = s.estimate(*rt, p.Full)
+	}
+	for _, c := range files {
+		c.OK = regular(c.Info)
+		if c.Group != "导出" {
+			c.OK = executable(c.Info)
+		}
+		if strings.HasPrefix(c.Label, "JDK ") {
+			c.OK = c.OK && jvm.Matches(filepath.Dir(filepath.Dir(c.Info)), scan.JVM())
+		}
+		if strings.HasPrefix(c.Label, "Java ") {
+			c.OK = c.OK && jvm.Matches(filepath.Dir(filepath.Dir(c.Info)), rt.JVM())
+		}
+		result = append(result, c)
+	}
+	if !compiling {
+		need := result
+		if !s.v.NeedsBuild && s.v.Runtime != nil {
+			need = append(slices.Clone(result), s.checksFor(true)...)
+		}
+		s.v.Install = repairPlan(need, runtime.GOARCH == "arm64" || runtime.GOARCH == "amd64")
+	}
+	return result
+}
+func remedy(err error) string {
+	msg := err.Error()
+	for _, r := range [][2]string{
+		{"POSTGRES", "请检查 PostgreSQL 17 运行库、数据库目录和运行标记，勿直接删除数据。"}, {"SIGN", "请按使用说明核对签名工具、证书和证书链。签名失败时不会自动发布未签名版本。"}, {"SERVICES", "请检查 project2app.json 中的目录、依赖顺序、路由和健康检查路径。"}, {"JDBC", "请核对数据库类型、SQL 方言和驱动版本，再试导入。"}, {"SENSITIVE", "移除固定凭据和生产配置，在项目设置中改用环境变量。请重新构建，旧演示版也需从源码重建。"}, {"EXPORT_CHECK", "请定位原文件核对导出记录，必要时重新导出到新文件。旧文件保持原样。"}, {"JDK", "打开项目设置核对运行库，必要时运行 bash tools/java-runtimes.sh。"}, {"QUARKUS", "请选择源码构建，或提供独立的 runner JAR。"}, {"NPM_CI", "缓存不完整时，可在项目设置中允许联网下载，再重新构建。"},
+		{"MAVEN", "确认 Maven 使用所选的 JDK。首次构建或切换镜像后可允许下载缺失依赖。"},
+		{"GRADLE", "检查 Gradle、所选 JDK 和启动模块。使用 Wrapper 时请允许下载依赖。"}, {"JAR", "需要与所选 Java 版本兼容的独立可执行 JAR。"}, {"VITE", "检查前端目录中的构建脚本和源码引用。"},
+		{"SQL", "核对 SQL 路径、库名和导入顺序。请勿向原库导入。"},
+		{"MYSQL", "查看独立数据库目录、剩余空间及 MySQL 8.4 运行库。请保留原数据。"},
+		{"JAVA", "检查所选 Java 版本和应用配置，确认服务启动时系统内存充足。"},
+		{"CACHE", "请检查缓存运行库及 Lua 支持。"},
+		{"SHA256", "重新准备提示的离线组件，保留原有安装包。"},
+		{"DISK", "请释放输出磁盘空间，再点环境检查中的重新检查。项目和历史备份会保留。"}, {"no space", "磁盘空间不足。请先腾出空间，保留当前数据和备份。"},
+		{"CONFIG", "检查 application 配置，移除固定凭据，再从源码重新构建。"},
+		{"HASH", "产物已变化，请重新构建后导出。"},
+		{"RUNTIME", "请检查运行环境以及文件路径。"},
+	} {
+		if strings.Contains(msg, r[0]) {
+			return r[1]
+		}
+	}
+	return "请查看运行日志中的失败阶段，按提示处理后重试。"
+}
+func (s *studio) progress(step int, label string) {
+	s.Lock()
+	defer s.Unlock()
+	s.v.Step = step
+	s.v.Stage = label
+	s.noteLocked(label)
+}
+func (s *studio) produce(ctx context.Context, action, id string) error {
+	return s.produceMode(ctx, action, id, false)
+}
+func (s *studio) produceMode(ctx context.Context, action, id string, sign bool) error {
+	if sign && !release.SigningReady() {
+		return errors.New("SIGN 未配置签名证书和签名工具")
+	}
+	compiling := action == "build" || action == "publish"
+	s.Lock()
+	c := s.v.Book.copy()
+	p := c.current()
+	if compiling || action == "scan" {
+		s.refreshBuild()
+		s.inspect()
+	} else {
+		s.v.Checks = s.checks()
+	}
+	ready := s.v.Scanned != nil && s.v.Scanned.Ready()
+	checks := s.v.Checks
+	scan := s.v.Scanned
+	bundle := s.cfg.Bundle
+	if compiling {
+		checks = s.checksFor(true)
+	}
+	s.Unlock()
+	if action != "export" && !ready {
+		return errors.New("项目结构暂不支持，请查看源码检查结果")
+	}
+	if action == "scan" {
+		s.note("扫描完成。已构建版本保持不变，更新源码需重新构建")
+		return nil
+	}
+	for _, v := range checks {
+		if !v.OK && ((v.Group == "构建" && compiling) || (v.Group == "导出" && action != "build")) {
+			return fmt.Errorf("缺少 %s，请在环境检查中查看路径", v.Label)
+		}
+	}
+	// A rebuild can target different runtimes than the saved bundle.
+	if action == "publish" {
+		minimum := release.Measure(filepath.Join(s.base, "bin"), filepath.Join(s.base, "Windows-C2C/deps"), "", s.output, *scan, p.Full)
+		if e := minimum.Check(); e != nil {
+			return e
+		}
+	}
+	if e := ctx.Err(); e != nil {
+		return e
+	}
+	if e := os.MkdirAll(s.output, 0700); e != nil {
+		return e
+	}
+	stamp := time.Now().Format("20060102-150405") + "-" + fmt.Sprintf("%06d", time.Now().Nanosecond()/1000)
+	offset := 0
+	if compiling {
+		name := "build-" + p.ID + "-" + stamp
+		dest := filepath.Join(s.output, name)
+		stage, e := os.MkdirTemp(s.output, ".build-")
+		if e != nil {
+			return e
+		}
+		defer os.RemoveAll(stage)
+		candidate := filepath.Join(stage, "bundle")
+		previous := ""
+		if p.BuildDigest != "" && !strings.HasPrefix(id, "full-") && !p.Pending {
+			previous = bundle
+		}
+		rep, e := build.Run(ctx, p.Source, candidate, build.Options{Previous: previous, Expected: p.BuildDigest, Choices: p.Choices, Central: p.Central, Offline: !strings.HasSuffix(id, "online"), Official: true, Progress: s.progress, LogFile: s.diagLogPath()})
+		if e != nil {
+			return e
+		}
+		s.progress(6, "检查敏感信息和启动条件，生成报告")
+		risk, e := audit.Scan(ctx, candidate, false)
+		if e != nil {
+			return e
+		}
+		s.Lock()
+		s.v.Risk = &risk
+		s.v.RiskScope = "本次构建"
+		s.Unlock()
+		if e = risk.Check(); e != nil {
+			return e
+		}
+		p.BuildDigest, e = release.HashContext(ctx, filepath.Join(candidate, "manifest.json"))
+		if e != nil {
+			return e
+		}
+		p.Reused = rep.Reused
+		if e = validateBuild(ctx, candidate); e != nil {
+			return e
+		}
+		if e = ctx.Err(); e != nil {
+			return e
+		}
+		if _, e = os.Lstat(dest); !os.IsNotExist(e) {
+			return errors.New("构建目录已存在，已保留原文件")
+		}
+		if e = os.Link(candidate+".html", dest+".html"); e != nil {
+			return e
+		}
+		if e = os.Rename(candidate, dest); e != nil {
+			os.Remove(dest + ".html")
+			return e
+		}
+		p.Build = name
+		p.remember(dest)
+		p.Pending = false
+		s.Lock()
+		if e = s.save(c); e != nil {
+			s.Unlock()
+			return fmt.Errorf("构建已生成在 %s，项目记录保存失败，仍使用原版本。%w", dest, e)
+		}
+		s.v.Book = c
+		s.v.Last = dest
+		s.cfg.Bundle = dest
+		bundle = dest
+		s.v.Payload = dest
+		s.v.NeedsBuild = false
+		s.loadRuntime()
+		s.v.Checks = s.checks()
+		s.v.Orphans = s.scanOrphans()
+		if len(rep.Reused) > 0 {
+			s.noteLocked("增量复用 " + strings.Join(rep.Reused, "、"))
+		}
+		s.noteLocked("新版本已保存，下次打开可继续使用")
+		s.Unlock()
+		if action == "build" {
+			return nil
+		}
+		offset = 6
+	}
+	if e := ctx.Err(); e != nil {
+		return e
+	}
+	name := p.Title + "-" + p.Version + "-" + stamp + "-Setup.exe"
+	dest := filepath.Join(s.output, name)
+	if e := release.PublishWithSigning(ctx, filepath.Join(s.base, "bin"), bundle, filepath.Join(s.base, "Windows-C2C/deps"), dest, p.Product, p.Icon, p.Full, sign, func(step int, label string) { s.progress(offset+step, label) }); e != nil {
+		return e
+	}
+	b, e := os.ReadFile(dest + ".sha256")
+	if e != nil {
+		return fmt.Errorf("EXPORT_CHECK 安装包已生成，无法读取校验文件。%w", e)
+	}
+	sum, suffix, ok := strings.Cut(string(b), "  ")
+	if _, err := hex.DecodeString(sum); !ok || err != nil || len(sum) != 64 || suffix != name+"\n" {
+		return errors.New("EXPORT_CHECK 安装包已生成，校验文件已变化，未写入导出记录")
+	}
+	st, e := os.Stat(dest)
+	if e != nil {
+		return e
+	}
+	c = c.copy()
+	p = c.current()
+	s.Lock()
+	published := ""
+	if s.v.Publication != nil {
+		published = s.v.Publication.File
+	}
+	p.Exports = append([]artifact{{Compressed: release.CompressionSavings(dest), Signed: sign, Name: name, Digest: sum, Bytes: st.Size(), When: time.Now().Format("2006-01-02 15:04")}}, slices.Clone(p.Exports)...)
+	p.Exports = pruneMissingExports(p.Exports, s.output, published)
+	if e = s.save(c); e != nil {
+		s.Unlock()
+		return fmt.Errorf("安装包已生成，记录保存失败 %w", e)
+	}
+	s.v.Book = c
+	s.v.Last = dest
+	s.v.Orphans = s.scanOrphans()
+	s.noteLocked("安装包和校验文件已生成")
+	s.Unlock()
+	return nil
+}
+
+// Only prune old export entries whose files are already missing on disk so existing files are never orphaned.
+func pruneMissingExports(list []artifact, output, published string) []artifact {
+	for i := len(list) - 1; i >= 3; i-- {
+		if list[i].Name == published {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(output, list[i].Name)); os.IsNotExist(err) {
+			list = slices.Delete(list, i, i+1)
+		}
+	}
+	return list
+}
+func validateBuild(ctx context.Context, dest string) error {
+	if e := probe.ValidateContext(ctx, dest); e != nil {
+		return e
+	}
+	if e := build.CheckSettings(dest); e != nil {
+		return e
+	}
+	f, e := os.OpenFile(dest+".html", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if e != nil {
+		return e
+	}
+	return errors.Join(build.HTMLContext(ctx, f, dest), f.Close())
+}

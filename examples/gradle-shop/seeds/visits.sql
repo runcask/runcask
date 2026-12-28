@@ -1,0 +1,2 @@
+CREATE TABLE visits (id INTEGER PRIMARY KEY, total INTEGER NOT NULL);
+INSERT INTO visits (id, total) VALUES (1, 0);

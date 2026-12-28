@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{.Project.Name}} · Project2App 构建报告</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f8;color:#16293d;font:15px/1.65 system-ui,"PingFang SC",sans-serif}
+main{max-width:966px;margin:auto;padding:38px 26px}header,article,section{background:white;border-radius:16px;padding:25px 30px;margin:0 0 18px}
+header{background:#10293c;color:white;border-top:5px solid #38d5b1}header small{color:#7ee1d0;font-weight:600;letter-spacing:.09em}
+h1{font-size:clamp(24px,4vw,34px);letter-spacing:-.03em;margin:12px 0 0}header p{color:#c8d3df;margin:4px 0}h2{font-size:18px;margin:0 0 13px}
+b{font-weight:630}code{font:13px/1.65 ui-monospace,monospace;overflow-wrap:anywhere}aside{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+article{padding:16px 22px;color:#51647b}strong{display:block;color:#046e62;font-size:26px}
+dl{display:grid;grid-template-columns:135px 1fr;gap:10px;margin:0}dt{color:#51647b}dd{margin:0;overflow-wrap:anywhere}
+.row{display:flex;gap:20px;justify-content:space-between;padding:12px 0;border-top:1px solid #e0e7ec}.row span{white-space:nowrap;color:#036b5c}
+.alert{background:#fff7e7;border-left:3px solid #e59825;border-radius:5px;margin:9px 0;padding:10px 16px}
+summary{cursor:pointer;color:#085c65}li{overflow-wrap:anywhere}footer{font-size:13px;color:#506077}button{float:right;background:none;border:1px solid #8bb0c0;color:white;padding:7px 12px;border-radius:8px;cursor:pointer}
+@media(max-width:620px){main{padding:12px}article,section,header{padding:15px}aside{gap:6px}article{font-size:12px;padding:10px}strong{font-size:18px}dl{grid-template-columns:84px 1fr}button{display:none}}
+@media print{body{background:white;font-size:12px}main{padding:0}header{color:#16293d;background:white}header p,header small{color:#205268}button{display:none}section{break-inside:avoid}}
+</style>
+<main><header><button onclick="print()">打印 / 存为 PDF</button><small>PROJECT2APP　/　清单格式 {{.Project.Version}}</small>
+<h1>{{.Project.Name}} 构建通过</h1><p>{{.Time}}　·　SHA-256 校验一致</p></header>
+<aside><article>产物文件<strong>{{len .Files}} 个</strong></article><article>文件合计<strong>{{mib}} MiB</strong></article><article>构建命令耗时<strong>{{secs .Total}} 秒</strong></article></aside>
+<section><h2>构建结果</h2>
+<dl><dt>前端</dt><dd>{{if .Project.Adapt}}{{if .Project.Adapt.Frontend}}{{.Project.Adapt.WebScript}}{{else}}由后端提供{{end}}{{else}}Vue {{.Project.Vue}} · Vite {{.Project.Vite}}{{end}} · {{.Web}} 个网页资源</dd>
+<dt>接口与路由</dt><dd><code>{{if .Project.Adapt}}{{.Project.Adapt.Entry}}{{else}}/login{{end}} {{.Project.API}} {{.Project.Router}}</code></dd>
+<dt>后端</dt><dd>{{.Project.Engine}} {{.Project.SpringBoot}} · 运行库 Java {{.Project.JVM}} · 项目声明或入口 Java {{.Project.Java}}</dd>
+<dt>启动入口</dt><dd><code>{{.Project.Module}} → {{.StartClass}}</code></dd>
+<dt>数据脚本</dt><dd>{{if .Project.Database}}MySQL {{.Project.Database}} · {{len .Project.Scripts}} 项初始化脚本，未执行{{else}}无 MySQL{{end}} · {{if .Project.Redis}}启用缓存{{else}}无缓存{{end}}</dd>
+<dt>源码基线</dt><dd>{{len .Inputs}} 个输入文件 · Git {{.Worktree}}<br><code>{{.Revision}}</code></dd></dl></section>
+<section><h2>使用前须知</h2>
+<p>此目录供本地开发验证，含真实业务代码和初始化数据。未集成 Windows 运行环境，未验证业务登录或数据库启动。对外分发前需审查配置与数据。</p>
+{{range .Project.Findings}}<div class="alert"><b>{{.Code}}</b>　{{.Message}}<br><code>{{.File}}</code></div>{{end}}
+{{if .Project.Destructive}}<p>检测到可能清空数据的文件</p><ul>{{range .Project.Destructive}}<li><code>{{.}}</code></li>{{end}}</ul>{{end}}</section>
+<section><h2>构建过程</h2>{{range .Steps}}<div class="row"><code>{{.Command}}</code><span>{{secs .Milliseconds}} 秒</span></div>{{end}}
+<p>Node {{.Node}} · npm {{.NPM}} · {{.Maven}}</p>
+<details><summary>查看 SQL 引用顺序</summary><ol>{{range .Project.Scripts}}<li><code>{{.}}</code></li>{{end}}</ol></details></section>
+<footer>Project2App · 仅表示生成报告时的文件状态。大小与数量不含 manifest.json。</footer></main></html>

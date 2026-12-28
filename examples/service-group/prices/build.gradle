@@ -1,0 +1,3 @@
+plugins { id 'application' }
+java { sourceCompatibility = JavaVersion.VERSION_17 }
+application { mainClass = 'demo.Server' }

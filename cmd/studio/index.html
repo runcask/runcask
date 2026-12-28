@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Project2App · 本机工作台</title>
+<style nonce="__TOKEN__">__CSS__</style></head>
+<body>
+<aside><div class="logo" data-icon="M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5">Project2App</div>
+<div class="builder pick"><select aria-label="切换当前项目" id="select"></select><button id="newShortcut" title="添加项目" aria-label="添加项目" data-icon="M5 12h14M12 5v14"></button></div>
+<nav aria-label="工作台导航"><small class="navGroup">项目</small><button class="on" data-tab="home" data-icon="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z">应用概览</button>
+<button class="builder" id="guideStart" data-icon="M3 4h18v16H3z M8 12l3 3 6-6">打包向导</button>
+<button class="builder" data-tab="projects" data-icon="M3 6V4h6l3 3h9v13H3z M3 10h18">项目管理</button>
+<button class="builder" data-tab="pack" data-icon="M12 2 2 7v10l10 5 10-5V7z M2 7l10 5 10-5 M12 12v10 M7 5l10 5">构建与打包</button>
+<small class="navGroup">工具</small><button data-tab="data" data-icon="M3 6c0-5 18-5 18 0s-18 5-18 0v12c0 5 18 5 18 0V6 M3 12c0 5 18 5 18 0">数据与备份</button>
+<button class="builder" data-tab="env" data-icon="M3 13h4l3-9 4 16 3-9h4">环境检查</button>
+<button data-tab="updates" data-icon="M19 11a7 7 0 1 0-2 6 M19 5v6h-6">版本更新<span id="updateDot" hidden> · 新</span></button>
+<button data-tab="log" data-icon="M3 4h18v16H3z M7 9l3 3-3 3 M13 15h4">运行日志</button></nav>
+<footer><button id="quit" data-icon="M8 4a9 9 0 1 0 8 0 M12 2v10">退出工作台</button><small id="toolVersion">Project2App</small></footer></aside>
+<main><div id="wrap"><header><h1 id="title">应用概览</h1><div class="row"><span id="status" role="status" class="tag">连接中</span><button id="openSearch" aria-label="快速访问" data-icon="M17 17l4 4M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0">搜索 <kbd id="keys">⌘ K</kbd></button></div></header><p id="notice" class="note err"></p>
+<section id="catalogRescue" hidden role="alert"><h2>找回项目设置和模板</h2>
+<p id="catalogSummary" class="note"></p><button id="restoreCatalog" class="primary">从配置副本恢复</button></section>
+<p class="note err" id="replicaWarning" hidden>项目清单可用，但恢复副本未同步。请检查工作台数据目录的权限和可用空间，重新保存设置。</p>
+<section id="diagnosis" hidden role="alert">
+<div class="row"><h2 id="cause"></h2><code id="errorCode"></code></div>
+<p id="solution"></p><div class="actions minor">
+<button class="builder" data-go="projects">修改项目设置</button><button class="builder" data-go="env">检查环境</button><button id="retry">重新构建</button><button id="openDiagLog" hidden>打开原始日志</button><button id="copyDiagnosis">复制诊断</button>
+</div></section>
+<section id="activity" hidden><div class="row"><b id="stage"></b><div class="row"><small id="elapsed"></small><button type="button" id="cancelTask" class="danger" hidden>取消任务</button></div></div><progress id="bar"></progress></section>
+<section id="splashPanel" hidden aria-live="polite"><img id="splashIcon" width="64" height="64" alt=""><div><small id="splashTitle"></small><h2 id="splashText"></h2><p id="splashStage"></p></div></section>
+<section id="guidePanel" hidden>
+<div class="row"><div><small id="guideStep"></small><h2 id="guideTitle"></h2></div><button class="textBtn" id="guideExit">退出向导</button></div>
+<ol id="guideTrail"><li>选择项目</li><li>检查环境</li><li>数据库</li><li>品牌外观</li><li>生成 EXE</li></ol>
+<p id="guideInfo"></p><p id="guideNote" class="sub"></p>
+<div id="guidePick" class="actions minor"><button id="guideCurrent">使用当前项目</button><button id="guideNew">添加新项目…</button></div>
+<div class="row" id="guideRecheckBox" hidden><b id="guideResult"></b><button id="guideRecheck">保存识别设置并重新检查</button></div>
+<div id="guideReview" class="note" hidden></div>
+</section>
+<article id="home" class="active">
+<div id="firstSteps" hidden>
+ <h2>打开 Java 项目</h2>
+ <p class="sub">选择源码或 JAR 所在的文件夹。构建时会使用副本。</p>
+ <button id="beginProject" data-icon="M3 6h7l2 2h9v11H3z"><span>导入项目…<small>Maven、Gradle 或可执行 JAR</small></span></button>
+ <button id="usePreset" data-icon="M4 4h16v16H4zM9 4v16M9 10h11"><span>从模板开始…<small>使用保存的数据库和构建设置</small></span></button>
+ <button id="tryExample" data-icon="M6 4l13 8-13 8z"><span>试用计数器<small>使用自带的 H2 示例</small></span></button>
+</div>
+<div id="overview" hidden>
+ <div class="projectHeader">
+  <img id="appMark" width="44" height="44" alt="" hidden>
+  <div class="grow">
+   <div class="projectName"><h2 id="product"></h2><span id="edition"></span></div>
+   <div id="sourceLine" class="builder" data-icon="M3 6h7l2 2h9v11H3z"><span id="sourcePath"></span></div>
+  </div>
+  <div class="actions">
+   <button id="stop" hidden data-icon="M5 5h14v14H5z">停止</button>
+   <button class="builder" id="homeGuide">打包向导…</button>
+   <button class="primary" id="start" data-icon="M6 4l13 8-13 8z">启动应用</button>
+   <a class="button primary" id="enter" hidden target="_blank" rel="noopener">打开应用</a>
+  </div>
+ </div>
+ <p class="sub" id="state"></p>
+ <div class="overviewColumns">
+  <section id="facts">
+   <h2>运行配置</h2>
+   <dl>
+    <div><dt>Java 环境</dt><dd id="runtime"></dd></div>
+    <div><dt>框架</dt><dd id="framework"></dd></div>
+    <div><dt>数据库</dt><dd><span id="dbName"></span><small id="db"></small></dd></div>
+    <div><dt>缓存</dt><dd id="cache"></dd></div>
+    <div><dt>启动页面</dt><dd><code id="entryRoute"></code></dd></div>
+   </dl>
+  </section>
+  <section id="buildSummary" class="builder">
+   <h2>构建配置</h2>
+   <ul id="pipeline">
+    <li><button data-go="projects">构建工具<span id="sourceState"></span></button></li>
+    <li><button data-go="env">环境检查<span id="toolsState"></span></button></li>
+    <li><button data-go="pack">当前构建<span id="activeBuild"></span></button></li>
+   </ul>
+   <dl>
+    <div><dt>依赖下载</dt><dd id="buildNetwork"></dd></div>
+    <div><dt>目标平台</dt><dd>Windows x64</dd></div>
+   </dl>
+  </section>
+ </div>
+ <div class="projectLinks"><button class="builder" data-go="projects">项目设置…</button><button id="folder" data-icon="M3 6h7l2 2h9v11H3z">数据目录</button><button data-go="data">数据与备份…</button></div>
+ <section id="lastPackage" class="builder">
+  <div class="row"><h2>最近导出</h2><button class="textBtn" data-go="pack">构建与打包…</button></div>
+  <div class="fileLine"><div class="grow"><b id="pkgName"></b><small id="pkgInfo"></small></div><button id="findPackage" hidden>定位文件</button></div>
+ </section>
+</div>
+<section id="homeFeed" hidden><div class="row"><h2>最近活动</h2><button class="textBtn" data-go="log">查看日志</button></div><div id="recent" class="events"></div></section>
+</article>
+<article id="projects">
+<section><div class="row"><div><h2>本机项目</h2><p class="sub">每个项目单独保存运行数据和备份。自动识别 Maven、Gradle 和可执行 JAR。</p></div>
+<button class="primary" id="add">添加项目…</button></div>
+<div id="library"></div><details id="archivedArea"><summary>已归档的项目</summary><div id="archived"></div></details></section>
+<section id="editBox"><div class="row"><h2 id="formTitle">项目设置</h2><span class="tag" id="formTag"></span></div>
+<form id="editForm">
+<div id="identity">
+<details id="templates" class="options"><summary>项目配置模板</summary>
+<div class="row"><select id="templateList" aria-label="选择配置模板"></select><button type="button" id="useTemplate">应用到表单</button></div>
+<p class="sub" id="templateInfo"></p>
+<div class="row"><input id="templateName" maxlength="40" placeholder="输入新模板名称" aria-label="新模板名称"><button type="button" id="saveTemplate">另存模板</button></div>
+<div class="actions minor"><button type="button" id="updateTemplate">更新所选模板</button><button type="button" id="deleteTemplate">删除所选模板</button></div>
+<details id="exchange"><summary>跨电脑复制或导入模板</summary>
+<p class="sub">点「生成模板文本」可查看所选模板。检查品牌文案和路径后再复制。在另一台电脑粘贴并导入，只会新增模板，不会覆盖项目或运行脚本。</p>
+<textarea id="templateJSON" rows="5" spellcheck="false" aria-label="模板 JSON" placeholder="在此粘贴 Project2App 模板 JSON"></textarea>
+<div class="row"><button type="button" id="showTemplate">生成模板文本</button><button type="button" id="copyTemplate">复制文本</button><button type="button" id="importTemplate">导入为新模板</button></div></details>
+<p class="sub">保存当前表单的构建、数据库和品牌设置。不会复制名称、源码目录、图标、联网许可、更新源或业务数据。应用后请确认设置并保存。</p></details>
+<div class="fields"><label>应用名称<input required maxlength="32" id="appTitle" placeholder="例如 校园集市"></label>
+<label>版本号<input required maxlength="30" id="version" placeholder="1.0.0"></label></div>
+<label for="source">源码根目录</label><div class="row"><input type="text" required id="source" placeholder="选择源码根目录或存放 JAR 的文件夹"><button type="button" id="choose">选择文件夹…</button></div>
+<p class="sub" id="dropHint">可以拖入文件夹或粘贴绝对路径。换项目请用「添加项目」，以免混用数据。</p>
+</div><details class="options" id="brand"><summary>安装界面与启动画面</summary>
+<div class="fields"><label>发布方<input id="publisher" maxlength="40" placeholder="团队或个人名称"></label><label>主题色<input id="accent" type="color" value="#10695c"></label></div>
+<label>安装欢迎语<input id="welcome" type="text" maxlength="100" placeholder="例如 欢迎体验校园集市"></label>
+<label>启动画面文案<input id="splash" type="text" maxlength="50" placeholder="例如 正在准备你的校园集市"></label>
+<label for="icon">Windows 桌面快捷方式图标（可选）</label>
+<div class="row"><input id="icon" type="text" placeholder="留空使用默认图标，或粘贴正方形 PNG 文件路径"><button type="button" id="pickIcon" hidden>选择 PNG…</button></div>
+<div id="brandCard"><b id="brandApp"></b><span id="brandBy"></span><div id="brandWelcome"></div><div id="brandSplash"></div></div>
+<p class="sub">主题色用于安装进度条、启动页和工作台按钮。安装确认窗口使用系统配色，显示欢迎语和应用图标。桌面快捷方式也会使用该图标。</p></details>
+<details class="options" id="adapter"><summary>项目识别与启动设置</summary>
+<p class="sub">留空自动识别。路径相对项目根目录，启动模块相对后端目录。</p>
+<div class="fields">
+<label>Java 运行库<select id="JVM"><option value="">自动选择</option><option value="8">Java 8</option><option value="17">Java 17</option><option value="21">Java 21</option><option value="25">Java 25</option></select></label>
+<label>后端框架<select id="Framework"><option value="">自动识别</option><option value="spring">Spring Boot</option><option value="quarkus">Quarkus</option><option value="micronaut">Micronaut</option><option value="http">普通 HTTP JAR</option></select></label>
+<label>后端目录<input id="Backend" placeholder="例如 server"></label>
+<label>启动模块<input id="Module" placeholder="例如 admin"></label>
+<label>可执行 JAR 或 WAR<input id="Jar" placeholder="例如 target/app.jar，填写后跳过后端编译"></label>
+<label>前端目录<input id="Frontend" placeholder="例如 ui、dist 或 none"></label>
+<label>接口前缀<input id="API" placeholder="例如 /api"></label>
+<label>请求转发<select id="Prefix"><option value="">自动</option><option value="keep">保留前缀</option><option value="strip">去掉前缀</option></select></label>
+<label>Java 堆上限（MB）<input id="Heap" type="number" min="128" max="16384" placeholder="默认 384"></label>
+<label>健康检查<input id="Health" placeholder="例如 /admin/health，需返回 2xx"></label>
+<label>附加代理（保留路径）<input id="Routes" placeholder="/files,/ws"></label>
+<label>前端产物目录<input id="WebDir" placeholder="相对前端目录，默认自动识别"></label>
+<label>MySQL 表结构权限<select id="DDL"><option value="">仅增删改查</option><option value="on">应用管理表结构、触发器、存储过程和锁表（含删表）</option></select></label>
+<label>已核对的界面文案<textarea id="UILabels" rows="2" placeholder="每行一条完整文案，仅适用于前端 password 或 token 标签。请勿输入密码或密钥。"></textarea></label>
+<label>打开页面<input id="Entry" placeholder="例如 / 或 /login"></label>
+<label>Redis 缓存<select id="Cache"><option value="">自动识别</option><option value="on">启用</option><option value="off">关闭</option></select></label></div></details>
+<details class="options" id="import"><summary>数据库与 SQL 导入</summary>
+<div class="fields"><label>数据库<select id="DB"><option value="">自动识别</option><option value="mysql">独立 MySQL 8.4</option><option value="postgresql">独立 PostgreSQL 17</option><option value="h2">H2 文件数据库</option><option value="sqlite">SQLite 文件数据库</option><option value="none">不使用数据库</option></select></label>
+<label>数据库名<input id="Database" placeholder="自动或 appdb"></label></div>
+<div class="row"><label for="SQL">初始化脚本 · 从上往下执行</label><button type="button" id="pickSQL" hidden>追加 SQL…</button></div>
+<textarea id="SQL" rows="2" spellcheck="false" placeholder="sql/01_schema.sql&#10;sql/02_data.sql"></textarea>
+<div id="queueList"></div>
+<div class="actions minor"><button id="previewSQL" type="button">预览顺序</button><button id="trialSQL" type="button">临时试导入</button><button id="clearSQL" class="textBtn" type="button">恢复自动查找</button></div>
+<p class="sub">试导入按所选引擎在临时目录中执行脚本并列出表名。PostgreSQL、H2 和 SQLite 会随应用携带 JDBC 驱动，首次使用请先保存设置并在本机工具清单中配置缺失的驱动。请使用相应引擎的 SQL 方言。结束后清理临时库。请只使用可信脚本。</p>
+<div id="sqlResult" aria-live="polite" hidden></div>
+<p class="sub">每行一个 UTF-8 文件，可填绝对路径。留空查找 init.sql 或 schema.sql 和 data.sql。仅首次导入，已有数据不会自动覆盖。脚本内容会随安装包交付，请先脱敏。</p></details>
+<div id="buildOptions"><label><input id="full" type="checkbox"> 携带完整运行库（默认按需精简）</label>
+<label><input id="online" type="checkbox"> 允许下载缺失的构建依赖，npm 使用官方源</label>
+<label><input id="central" type="checkbox"> 仅使用 Maven Central 获取公开依赖</label>
+<p class="sub">该选项会跳过用户的 Maven 镜像和私服设置。含私有依赖时请保持关闭。</p>
+<p class="sub">安装包使用这里的名称与版本。项目标识固定，修改名称不会改变数据目录。</p>
+</div><p class="err note" id="formError" hidden></p>
+<div class="actions"><button class="primary" id="save">保存设置</button><button id="cancel" type="button">取消修改</button></div>
+</form></section></article>
+<article id="pack"><section><div class="row"><div class="grow"><small>Windows x64 安装包</small><h2 id="packName"></h2></div><button class="textBtn" data-go="projects">修改设置…</button></div>
+<dl class="flow"><div><dt>初始化脚本</dt><dd id="scanState"></dd></div><div><dt>构建依赖</dt><dd id="buildState"></dd></div></dl>
+<div class="packOptions"><div><label><input type="checkbox" id="sign" disabled>签名启动器和安装包</label><p class="sub" id="signHint"></p></div>
+<div><label><input type="checkbox" id="force">强制重新编译</label><p id="reuseInfo" class="sub"></p></div></div>
+<div id="kitBox"><span>运行库</span><div class="grow"><b id="kit"></b><div id="estimate"></div><div id="space" role="status"></div></div></div>
+<div class="actions"><button id="publish" class="primary">构建并导出</button><button id="build">仅构建</button><button id="export">导出当前版本</button></div>
+<p class="sub" id="payload"></p><p class="sub">只打包初始演示数据，不含本机新增记录和上传文件。请检查源码和 SQL 中的敏感信息，仅供内部使用。</p>
+<div class="actions minor"><button id="report">打开构建报告</button><button id="defaults">切回内置版本</button></div>
+</section>
+<section id="auditBox"><div class="row"><h2>敏感信息检查</h2><div class="row"><button id="auditSource">预检源码</button><button id="auditBundle">检查当前构建</button></div></div>
+<p class="sub">源码预检用于定位问题。导出时会自动检查实际交付文件，发现固定口令、私钥或生产连接等高风险内容时停止。结果不包含匹配原文。</p>
+<div id="riskSummary" role="status"></div><div id="riskList"></div></section>
+<section id="scanBox"><div class="row"><h2>源码检查</h2><button id="scan">重新扫描</button></div>
+<code id="src"></code><div id="details"></div><details><summary>查看构建步骤</summary><pre id="commands"></pre></details></section>
+<section><div class="row"><h2>构建历史</h2><small>仅当前项目</small></div>
+<p class="sub">可切换到已通过校验的构建。已有数据会先备份，初始化 SQL 不兼容时会中止切换。源码文件保持原样。</p>
+<div id="revisions"></div></section>
+<section><div class="row"><h2>最近导出</h2><div class="row"><button id="retire" hidden>整理旧版本</button><button id="verifyAll">全部校验</button><button id="show">打开输出目录</button></div></div><p class="sub">校验会重新读取安装包，比对导出时的记录和同名 .sha256 文件。结果显示的是上次检查的时间。</p><p id="checkSummary" class="note" hidden></p><p id="orphanNotice" class="note err" hidden></p><div id="publication" class="note" hidden><b id="publishedVersion"></b>
+<p id="publishedFiles"></p><p>请只分发上方两个文件，先放安装包再放 JSON。单独向接收者核对下方公钥。</p>
+<code id="publicKey"></code><div class="actions minor"><button id="copyPublicKey">复制公钥</button><button id="openPublisherKeys">打开私钥备份目录</button></div>
+<p class="sub">私钥仅留在发布端。请单独安全备份，切勿发给接收者。</p></div>
+<div id="exports"></div></section></article>
+<article id="env"><section><div class="row"><div><h2>本机工具和离线组件</h2><p class="sub" id="count"></p></div><button id="refresh">重新检查</button></div><div class="note" id="toolPlan"></div><button class="primary" id="installTools" hidden>自动配置缺失工具</button><div id="checks"></div></section></article>
+<article id="data"><section><div class="row"><h2 id="dataTitle">本机备份</h2><button id="folder2">数据目录</button></div><code id="dataPath"></code><p class="note">先停止应用。备份包含托管的 data、uploads、upload-dir、files、storage 和实例信息，外部目录需单独备份，限同机、同一用户与兼容版本。可先校验完整性和版本兼容性，校验不改变数据。恢复时会再次检查并先备份当前数据。</p>
+<div id="recoverPanel" hidden><p class="note" role="alert" id="recoverNote"></p><button id="recoverData">找回中断前的原数据</button></div>
+<button class="primary" id="backup">创建备份</button><div id="copies"></div></section>
+<section><h2>恢复初始数据</h2><p class="sub">先创建备份，下次启动时按当前版本重新初始化。</p><div class="actions"><button class="danger" id="reset">重置应用数据</button></div></section></article>
+<article id="updates"><section>
+<h2 id="updateTitle">版本更新</h2><p class="note" role="status" id="updateState"></p>
+<div id="updateControls">
+<p class="sub">默认关闭。请向可信发布者独立核对公钥。配置后会立即检查并下载新版本。更新只在工作台退出后安装。</p>
+<label>更新清单<input id="updateFeed" placeholder="本机 JSON 文件的绝对路径，或 HTTPS 地址" spellcheck="false"></label>
+<label>发布者公钥<input id="updateKey" spellcheck="false" placeholder="Ed25519 公钥，Base64 格式"></label>
+<label><input type="checkbox" id="updateAuto"> 每次启动自动检查，正常退出后安装已验证的新版本</label>
+<div class="actions"><button class="primary" id="saveUpdates">保存并检查</button><button id="checkUpdates">检查已保存的更新源</button><button id="disableUpdates">取消订阅</button></div>
+<div id="downloadBox" hidden><progress id="updateProgress" aria-label="下载更新"></progress> <span id="downloadDetail"></span></div>
+<button id="cancelUpdate" hidden>取消本次检查或下载</button>
+<p id="lastUpdate" class="sub"></p>
+<p id="updateReady"></p><button id="installUpdate" hidden>退出并安装更新</button>
+<p class="sub">安装时需能读取原清单，发布者撤回版本或清单不可用时会保留原版。安装完成后再重新打开应用。取消订阅会取消待安装任务。若程序文件被修改或现有数据库不兼容，安装会中止。</p>
+</div></section>
+<section class="builder"><h2>为自己的项目发布更新</h2><p>到「构建与打包 → 最近导出」，在目标安装包旁点「生成更新清单」。将清单与更新包放在同一目录。公钥单独告知接收者，私钥只留在发布端。详见 PORTABLE.md。</p></section></article>
+<article id="log"><section><div class="row"><h2>本次工作台会话</h2><div class="row"><button id="openDiagLog2" hidden>打开原始日志</button><button id="copyLogs">复制记录</button></div></div><div id="logs" class="events"></div></section></article>
+<section id="guideActions" hidden><div class="row"><button id="guidePrev">上一步</button><button id="guideNext" class="primary">下一步</button></div></section>
+<div id="toast" role="status" hidden></div>
+<dialog id="jump" aria-label="快速访问"><div class="row"><input id="query" type="search" aria-label="搜索页面或项目" placeholder="搜索页面或切换项目" autocomplete="off"><button id="closeJump">关闭</button></div><div id="jumpList"></div></dialog>
+<dialog id="confirm"><form method="dialog"><h2 id="what"></h2><p id="why"></p><input id="confirmText" autocomplete="off" placeholder="输入 RESET" hidden><div class="actions"><button value="cancel" autofocus>取消</button><button class="primary" value="ok" id="agree">确定</button></div></form></dialog>
+</div></main>
+<script nonce="__TOKEN__">__SCRIPT__</script></body></html>

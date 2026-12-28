@@ -1,0 +1,158 @@
+{
+  "components": {
+    "jre.zip": {
+      "sha256": "739d8f2fd286dc2736d55cc8c9260980baefd275ad48cda242335bb0f08e0795",
+      "prefix": "jdk-17.0.21.1+2-jre/"
+    },
+    "mysql.zip": {
+      "sha256": "3b950db31c33fb59252568c012bd9ee5fac50811e778ca7c8f1a0dc91686cd6f",
+      "prefix": "mysql-8.4.10-winx64/"
+    },
+    "dotnet.zip": {
+      "sha256": "d1259eddbd6dcbceee3ec848373bbd22dffc49961807fea1912e2da29ce61e74",
+      "prefix": "",
+      "version": "10.0.16"
+    },
+    "win-x64-based-readytorun.zip": {
+      "sha256": "4edb21afc42d036b2e7feca27e982377988097428e32d0cdf300c07ca822d42a",
+      "prefix": "net10.0/"
+    },
+    "mysql-lite.zip": {
+      "sha256": "ffe7913e3094746876248a2d5e1967f25a6e36f01f58dc46a7e97550c5d847f7"
+    },
+    "jre8.zip": {
+      "sha256": "680069ab8e2f2a69f505314942d4e018f5a32161b96ba0281f473248512cf32d",
+      "prefix": "zulu8.98.0.201-ca-jre8.0.514-win_x64/",
+      "archive": "zulu8.98.0.201-ca-jre8.0.514-win_x64.zip"
+    },
+    "jre21.zip": {
+      "sha256": "888995f738298e22c34c3e4bf72230573360e4b63a19455ec76c0bf59235a972",
+      "prefix": "zulu21.54.201-ca-jre21.0.13.1-win_x64/",
+      "archive": "zulu21.54.201-ca-jre21.0.13.1-win_x64.zip"
+    },
+    "jre25.zip": {
+      "sha256": "6c2c84c1541ea2db58bf15387454b21911505ede8d02cfcb7afba2de680ae379",
+      "prefix": "zulu25.38.201-ca-jre25.0.5.1-win_x64/",
+      "archive": "zulu25.38.201-ca-jre25.0.5.1-win_x64.zip"
+    },
+    "postgresql-jdbc": {
+      "sha256": "9776fca62dfc84f312d5c1aff9791f6f3cf56d518a8eca4a3a8dca7a95ef8881",
+      "archive": "postgresql-42.7.15.jar"
+    },
+    "h2-jdbc": {
+      "sha256": "8dae62d22db8982c3dcb3826edb9c727c5d302063a67eef7d63d82de401f07d3",
+      "archive": "h2-2.3.232.jar"
+    },
+    "sqlite-jdbc": {
+      "sha256": "5c8609d2ca341deb8c6f71778974b5ba4995c7d32d7c7c89d9392a3e72c39291",
+      "archive": "sqlite-jdbc-3.49.1.0.jar"
+    },
+    "slf4j-api": {
+      "sha256": "7b751d952061954d5abfed7181c1f645d336091b679891591d63329c622eb832",
+      "archive": "slf4j-api-2.0.17.jar"
+    },
+    "pg17-windows-tree": {
+      "sha256": "f640858b47a9b1df79c81bbc6cf3abbef63fe73ff362b523057a3be78b8102f8",
+      "version": "17.12.0"
+    },
+    "pg17-windows.txz": {
+      "sha256": "2456fe3f7b6a43a265b9b7220c575d2e4ef862720025d3990214e4bd02c3e1d1",
+      "version": "17.12.0"
+    },
+    "jdk25": {
+      "sha256": "249d560d50703f71ae7c4f90c872a6e9c691e6207845786d5b18fd28d30b8fa3",
+      "archive": "zulu25.38.201-ca-jdk25.0.5.1-macosx_aarch64.tar.gz"
+    },
+    "jdk8": {
+      "sha256": "792935f732653f5c4fd4cdc68e3ade65cb1fa1fda6b6769fc5dd8098b330b298",
+      "archive": "zulu8.98.0.201-ca-jdk8.0.514-macosx_aarch64.tar.gz"
+    },
+    "jdk21": {
+      "sha256": "f6422095eb0d21b6d974cb5af85c121728dfe4bbda0108b1420978e793575adc",
+      "archive": "zulu21.54.201-ca-jdk21.0.13.1-macosx_aarch64.tar.gz"
+    },
+    "pg17-macos": {
+      "sha256": "31fcf0b329fa909e050c1bc615bdb0fd6180add1043c2612f5acd5a086449c0b",
+      "version": "17.12.0"
+    },
+    "pg17-windows-jar": {
+      "sha256": "bebadbe868ed53adb1c12033a381e41005915205ea9fedaa2349f5467fa7016b",
+      "version": "17.12.0"
+    },
+    "gradle": {
+      "sha256": "bd71102213493060956ec229d946beee57158dbd89d0e62b91bca0fa2c5f3531",
+      "version": "8.14.3"
+    },
+    "gradle9": {
+      "sha256": "72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f",
+      "version": "9.2.1"
+    },
+    "jdk8-intel": {
+      "archive": "zulu8.98.0.201-ca-jdk8.0.514-macosx_x64.tar.gz",
+      "sha256": "49fc194f8ed1c7d1757ede4d7055f32afa4544b613e3b595d38441419002f759"
+    },
+    "jdk21-intel": {
+      "archive": "zulu21.54.201-ca-jdk21.0.13.1-macosx_x64.tar.gz",
+      "sha256": "1a70bba2c5c1d47752cfffb4149d426009944dee6beceac1bfd6d5c13f89a82f"
+    },
+    "jdk25-intel": {
+      "archive": "zulu25.38.201-ca-jdk25.0.5.1-macosx_x64.tar.gz",
+      "sha256": "3f73b7ca70425d79fb9c5c697b92248731a13d43ff96d41bc74a56778e25e846"
+    },
+    "pg17-macos-intel": {
+      "sha256": "aa639f96ffc1358a6191364835d93a8739289cee01d95ff1eab54ffe365625a8",
+      "version": "17.12.0"
+    }
+  },
+  "checks": {
+    "internal/probe/kit.go": [
+      "jre.zip",
+      "mysql.zip",
+      "dotnet.zip",
+      "win-x64-based-readytorun.zip",
+      "mysql-lite.zip",
+      "jre8.zip",
+      "jre21.zip",
+      "jre25.zip"
+    ],
+    "internal/jvm/drivers.go": [
+      "postgresql-jdbc",
+      "h2-jdbc",
+      "sqlite-jdbc",
+      "slf4j-api"
+    ],
+    "internal/release/pg.go": [
+      "pg17-windows-tree",
+      "pg17-windows.txz"
+    ],
+    "tools/stage-windows.sh": [
+      "jre.zip",
+      "mysql.zip",
+      "dotnet.zip",
+      "win-x64-based-readytorun.zip"
+    ],
+    "tools/java-runtimes.sh": [
+      "jre8.zip",
+      "jre21.zip",
+      "jre25.zip",
+      "jdk25",
+      "jdk8",
+      "jdk21",
+      "jdk8-intel",
+      "jdk21-intel",
+      "jdk25-intel"
+    ],
+    "tools/portable.sh": [
+      "postgresql-jdbc",
+      "pg17-macos",
+      "pg17-macos-intel",
+      "pg17-windows-jar",
+      "pg17-windows.txz",
+      "gradle",
+      "gradle9",
+      "h2-jdbc",
+      "sqlite-jdbc",
+      "slf4j-api"
+    ]
+  }
+}

@@ -1,0 +1,1 @@
+CREATE TABLE demo_item (id INT PRIMARY KEY, title VARCHAR(64));

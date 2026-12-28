@@ -1,0 +1,30 @@
+// Runs in the isolated copy only. Keep runtime JARs separate to preserve service descriptors.
+allprojects { p ->
+    p.pluginManager.withPlugin('application') {
+        p.tasks.named('jar') { task ->
+            // An application distribution normally resolves this later than the jar task.
+            task.dependsOn(p.configurations.runtimeClasspath)
+            task.doFirst {
+                def app = p.extensions.getByName('application')
+                def entry = app.mainClass.orNull
+                if (entry && !task.manifest.attributes['Main-Class']) {
+                    task.manifest.attributes('Main-Class': entry)
+                }
+                def dependencies = p.configurations.runtimeClasspath.files
+                if (!dependencies.every { it.isFile() && it.name.endsWith('.jar') }) {
+                    throw new GradleException('Runtime classpath must consist of JAR files')
+                }
+                if (dependencies.size() != dependencies.collect { it.name }.toSet().size()) {
+                    throw new GradleException('Duplicate runtime JAR names')
+                }
+                if (dependencies) {
+                    def dest = new File(p.layout.buildDirectory.get().asFile, 'p2a-runtime')
+                    p.copy { from dependencies; into dest }
+                    task.manifest.attributes('Class-Path': dependencies.collect {
+                        new URI(null, null, 'lib/' + it.name, null).toASCIIString()
+                    }.join(' '))
+                }
+            }
+        }
+    }
+}

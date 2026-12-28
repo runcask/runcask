@@ -1,0 +1,8 @@
+/bin/
+/local/
+/Project2App.app/
+/Windows-C2C/
+cmd/*/*.syso
+*.log
+.DS_Store
+/examples/runtime-*.json

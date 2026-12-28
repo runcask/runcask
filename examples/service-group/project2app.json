@@ -1,0 +1,7 @@
+{
+  "main": "portal",
+  "services": [
+    {"name":"stock","dir":"stock","route":"/inventory","health":"/health","dependsOn":["prices"]},
+    {"name":"prices","dir":"prices","health":"/health"}
+  ]
+}
