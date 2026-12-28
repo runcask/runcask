@@ -45,7 +45,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         config.userContentController.add(self, name: "studio")
         web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = self
-        window.title = "Project2App"
+        window.title = "Runcask"
         window.delegate = self
         window.minSize = NSSize(width: 790,height: 580)
         window.isReleasedWhenClosed = false
@@ -82,23 +82,23 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
     func menus() {
         let main = NSMenu()
         let app = NSMenu()
-        main.addItem(withTitle:"Project2App",action:nil,keyEquivalent:"").submenu = app
+        main.addItem(withTitle:"Runcask",action:nil,keyEquivalent:"").submenu = app
         let edit = NSMenu(title:"编辑")
         main.addItem(withTitle:"编辑",action:nil,keyEquivalent:"").submenu = edit
         for (s,a,k) in [("撤销","undo:","z"),("剪切","cut:","x"),("复制","copy:","c"),("粘贴","paste:","v"),("全选","selectAll:","a")] {
             edit.addItem(withTitle:s,action:NSSelectorFromString(a),keyEquivalent:k)
         }
         status = NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
-        status.button?.image = NSImage(systemSymbolName:"square.3.layers.3d", accessibilityDescription:"Project2App")
-        if status.button?.image == nil { status.button?.title = "P2A" }
-        status.button?.toolTip = "Project2App"
+        status.button?.image = NSImage(systemSymbolName:"square.3.layers.3d", accessibilityDescription:"Runcask")
+        if status.button?.image == nil { status.button?.title = "RC" }
+        status.button?.toolTip = "Runcask"
         let tray = NSMenu()
         for menu in [app,tray] {
             menu.addItem(withTitle:"打开工作台",action:#selector(show),keyEquivalent:"").target = self
             menu.addItem(withTitle:"添加项目…",action:#selector(pickProject),keyEquivalent:menu===app ? "n" : "").target = self
             menu.addItem(withTitle:"在浏览器中打开",action:#selector(browser),keyEquivalent:"").target = self
             menu.addItem(.separator())
-            menu.addItem(withTitle:"退出 Project2App",action:#selector(quit),keyEquivalent:menu===app ? "q" : "").target = self
+            menu.addItem(withTitle:"退出 Runcask",action:#selector(quit),keyEquivalent:menu===app ? "q" : "").target = self
         }
         app.addItem(withTitle:"关闭窗口",action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w").target = window
         status.menu = tray
@@ -111,8 +111,11 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
     @objc func browser() {
         guard configured, !closing else {return}
         let env = ProcessInfo.processInfo.environment
-        let data = NSHomeDirectory()+"/Library/Application Support/Project2App"
-        let root = env["P2A_DATA"] ?? (FileManager.default.fileExists(atPath:data+"/C2C/studio") ? data+"/C2C" : data)
+        let data = NSHomeDirectory()+"/Library/Application Support/Runcask"
+        let legacy = NSHomeDirectory()+"/Library/Application Support/Project2App"
+        let fm = FileManager.default
+        let fallbackRoot = fm.fileExists(atPath:data+"/studio") ? data : (fm.fileExists(atPath:legacy+"/C2C/studio") ? legacy+"/C2C" : (fm.fileExists(atPath:legacy+"/studio") ? legacy : data))
+        let root = env["RUNCASK_DATA"] ?? env["P2A_DATA"] ?? fallbackRoot
         let path = URL(fileURLWithPath:root).appendingPathComponent("studio/url")
         guard let raw = try? String(contentsOf:path, encoding:.utf8), let url = URL(string:raw),
               url.host=="127.0.0.1",url.scheme=="http",url.port==endpoint?.port else {return}
@@ -168,7 +171,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         }
         launchedAt = Date()
         do { try service.run() } catch {
-            fail("未能启动工作台。请将 Project2App.app 放在与 bin 文件夹相同的目录。")
+            fail("未能启动工作台。请将 Runcask.app 放在与 bin 文件夹相同的目录。")
             return
         }
         DispatchQueue.global().async {
@@ -191,7 +194,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
     }
     func connect(_ line:String) {
         let fields = line.split(whereSeparator:{$0.isWhitespace})
-        guard fields.count >= 3,fields[0]=="Project2App",fields[1]=="Studio",
+        guard fields.count >= 3,fields[0]=="Runcask",fields[1]=="Studio",
             let url = URL(string:String(fields[2])),url.host=="127.0.0.1",url.scheme=="http",url.port != nil else {
             fail("工作台未启动。请检查是否已有工作台在运行。");return
         }
@@ -233,7 +236,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
     }
     func fail(_ msg:String) {
         guard !leaving && !closing else {return}
-        let alert = NSAlert();alert.messageText = "Project2App";alert.informativeText = msg
+        let alert = NSAlert();alert.messageText = "Runcask";alert.informativeText = msg
         alert.runModal();finish(true)
     }
     @objc func quit() {
@@ -259,7 +262,7 @@ if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--trash-stag
     let root = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("local/exports", isDirectory:true)
     let source = URL(fileURLWithPath:CommandLine.arguments[2], isDirectory:true).standardizedFileURL
     guard source.deletingLastPathComponent().resolvingSymlinksInPath().path == root.resolvingSymlinksInPath().path,
-          source.lastPathComponent.range(of:"^Project2App-[0-9]+$", options:.regularExpression) != nil,
+          source.lastPathComponent.range(of:"^Runcask-[0-9]+$", options:.regularExpression) != nil,
           let attrs = try? source.resourceValues(forKeys:[.isDirectoryKey,.isSymbolicLinkKey]),
           attrs.isDirectory == true, attrs.isSymbolicLink == false else { exit(2) }
     var destination:NSURL?

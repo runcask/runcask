@@ -13,7 +13,7 @@ public final class Shop {
         main{padding:7%;border-radius:24px;background:white}small{letter-spacing:.1em;color:#116554}
         h1{margin:.4em 0}button{font:inherit;color:white;background:#09634f;cursor:pointer;padding:.7em 1.4em;border:0;border-radius:12px}
         button:disabled{opacity:.6}output{display:block;margin:1em 0;font-weight:650}</style>
-        <main><small>Project2App · Gradle</small><h1>本地计数器</h1>
+        <main><small>Runcask · Gradle</small><h1>本地计数器</h1>
         <p>点一下按钮，把新数字写入数据库。停止应用、重新启动后再点一次，看看数字是否接着增长。</p>
         <button id="add">计数加一</button><output id="count" aria-live="polite">等你第一次点击</output></main>
         <script>

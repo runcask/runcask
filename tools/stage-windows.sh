@@ -7,7 +7,7 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 kit="$here/Windows-C2C"
 test -f "$kit/C2C-Check.exe"
 test ! -e "$kit/app" && test ! -e "$kit/deps" || { echo 'Existing runtime files protected.' >&2; exit 1; }
-"$here/bin/project2app" verify "$1"
+"$here/bin/runcask" verify "$1"
 tmp=$(mktemp -d "$kit/.staging-XXXXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir "$tmp/deps"
@@ -22,6 +22,6 @@ d1259eddbd6dcbceee3ec848373bbd22dffc49961807fea1912e2da29ce61e74  dotnet.zip
 HASHES
 )
 cp -R "$1" "$tmp/app"
-"$here/bin/project2app" verify "$tmp/app"
+"$here/bin/runcask" verify "$tmp/app"
 mv "$tmp/deps" "$kit/deps"
 mv "$tmp/app" "$kit/app"

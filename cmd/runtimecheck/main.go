@@ -9,7 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"project2app/internal/probe"
+	"runcask/internal/probe"
 	"runtime"
 	"strings"
 	"time"

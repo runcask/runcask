@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"project2app/internal/build"
-	"project2app/internal/detect"
+	"runcask/internal/build"
+	"runcask/internal/detect"
 	"testing"
 	"time"
 )

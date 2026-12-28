@@ -8,11 +8,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"project2app/internal/audit"
-	"project2app/internal/build"
-	"project2app/internal/jvm"
-	"project2app/internal/probe"
-	"project2app/internal/release"
+	"runcask/internal/audit"
+	"runcask/internal/build"
+	"runcask/internal/jvm"
+	"runcask/internal/probe"
+	"runcask/internal/release"
 	"runtime"
 	"slices"
 	"strings"
@@ -151,7 +151,7 @@ func (s *studio) checksFor(compiling bool) []check {
 func remedy(err error) string {
 	msg := err.Error()
 	for _, r := range [][2]string{
-		{"POSTGRES", "请检查 PostgreSQL 17 运行库、数据库目录和运行标记，勿直接删除数据。"}, {"SIGN", "请按使用说明核对签名工具、证书和证书链。签名失败时不会自动发布未签名版本。"}, {"SERVICES", "请检查 project2app.json 中的目录、依赖顺序、路由和健康检查路径。"}, {"JDBC", "请核对数据库类型、SQL 方言和驱动版本，再试导入。"}, {"SENSITIVE", "移除固定凭据和生产配置，在项目设置中改用环境变量。请重新构建，旧演示版也需从源码重建。"}, {"EXPORT_CHECK", "请定位原文件核对导出记录，必要时重新导出到新文件。旧文件保持原样。"}, {"JDK", "打开项目设置核对运行库，必要时运行 bash tools/java-runtimes.sh。"}, {"QUARKUS", "请选择源码构建，或提供独立的 runner JAR。"}, {"NPM_CI", "缓存不完整时，可在项目设置中允许联网下载，再重新构建。"},
+		{"POSTGRES", "请检查 PostgreSQL 17 运行库、数据库目录和运行标记，勿直接删除数据。"}, {"SIGN", "请按使用说明核对签名工具、证书和证书链。签名失败时不会自动发布未签名版本。"}, {"SERVICES", "请检查 runcask.json 中的目录、依赖顺序、路由和健康检查路径。"}, {"JDBC", "请核对数据库类型、SQL 方言和驱动版本，再试导入。"}, {"SENSITIVE", "移除固定凭据和生产配置，在项目设置中改用环境变量。请重新构建，旧演示版也需从源码重建。"}, {"EXPORT_CHECK", "请定位原文件核对导出记录，必要时重新导出到新文件。旧文件保持原样。"}, {"JDK", "打开项目设置核对运行库，必要时运行 bash tools/java-runtimes.sh。"}, {"QUARKUS", "请选择源码构建，或提供独立的 runner JAR。"}, {"NPM_CI", "缓存不完整时，可在项目设置中允许联网下载，再重新构建。"},
 		{"MAVEN", "确认 Maven 使用所选的 JDK。首次构建或切换镜像后可允许下载缺失依赖。"},
 		{"GRADLE", "检查 Gradle、所选 JDK 和启动模块。使用 Wrapper 时请允许下载依赖。"}, {"JAR", "需要与所选 Java 版本兼容的独立可执行 JAR。"}, {"VITE", "检查前端目录中的构建脚本和源码引用。"},
 		{"SQL", "核对 SQL 路径、库名和导入顺序。请勿向原库导入。"},

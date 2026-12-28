@@ -5,8 +5,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"project2app/internal/detect"
-	"project2app/internal/release"
+	"runcask/internal/detect"
+	"runcask/internal/release"
 	"testing"
 )
 

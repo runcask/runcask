@@ -5,7 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"project2app/internal/disk"
+	"runcask/internal/disk"
 	"strings"
 	"time"
 )

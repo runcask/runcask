@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"project2app/internal/stream"
+	"runcask/internal/stream"
 	"strings"
 )
 

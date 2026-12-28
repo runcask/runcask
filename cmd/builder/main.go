@@ -8,13 +8,13 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
-	"project2app/internal/build"
-	"project2app/internal/detect"
+	"runcask/internal/build"
+	"runcask/internal/detect"
 )
 
 func main() { os.Exit(run(os.Args[1:])) }
 func usage() {
-	fmt.Fprintln(os.Stderr, "Project2App v"+detect.ToolVersion+"\n  project2app scan [-json] 项目根目录\n  project2app build -out 新目录 [-offline] [-official] 项目根目录\n  project2app verify 构建目录\n  project2app report 构建目录\n仅对可信源码调用 build，它将执行项目脚本。")
+	fmt.Fprintln(os.Stderr, "Runcask v"+detect.ToolVersion+"\n  runcask scan [-json] 项目根目录\n  runcask build -out 新目录 [-offline] [-official] 项目根目录\n  runcask verify 构建目录\n  runcask report 构建目录\n仅对可信源码调用 build，它将执行项目脚本。")
 }
 func run(args []string) int {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
@@ -128,7 +128,7 @@ func run(args []string) int {
 	return 0
 }
 func summary(p detect.Project) {
-	fmt.Printf("Project2App %s  ·  %s\n", detect.ToolVersion, p.Name)
+	fmt.Printf("Runcask %s  ·  %s\n", detect.ToolVersion, p.Name)
 	if a := p.Adapt; a != nil {
 		fmt.Printf("运行库 Java %d · 框架 %s\n", p.JVM(), p.Engine())
 		fmt.Printf("构建 %s · 目录 %s · 模块 %s · JAR %s\n前端 %s %s · 入口 %s · 接口 %s\n数据库 %s · 缓存 %t · SQL %v\n", a.Tool, a.Backend, a.Module, a.Jar, a.Frontend, a.WebScript, a.Entry, p.API, p.Database, p.Redis, p.Scripts)

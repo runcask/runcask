@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"project2app/internal/disk"
-	"project2app/internal/stream"
+	"runcask/internal/disk"
+	"runcask/internal/stream"
 	"strings"
 )
 

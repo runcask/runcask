@@ -11,6 +11,6 @@ public class Hello {
 
     @Get
     public String hello() {
-        return "Project2App | Micronaut | Java " + Runtime.version().feature();
+        return "Runcask | Micronaut | Java " + Runtime.version().feature();
     }
 }

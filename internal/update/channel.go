@@ -16,10 +16,10 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"project2app/internal/detect"
-	"project2app/internal/disk"
-	"project2app/internal/release"
-	"project2app/internal/stream"
+	"runcask/internal/detect"
+	"runcask/internal/disk"
+	"runcask/internal/release"
+	"runcask/internal/stream"
 	"regexp"
 	"slices"
 	"strconv"
@@ -27,7 +27,7 @@ import (
 	"time"
 )
 
-const MacID = "project2app-mac-arm64"
+const MacID = "runcask-mac-arm64"
 const Version = detect.ToolVersion
 const limit = 4 << 30
 
@@ -75,7 +75,7 @@ func (s Source) Validate() error {
 }
 func (e Entry) payload() []byte {
 	b, _ := json.Marshal(e)
-	return append([]byte("Project2App feed v1\n"), b...)
+	return append([]byte("Runcask feed v1\n"), b...)
 }
 func (e Entry) valid() bool {
 	if !versionPattern.MatchString(e.Version) || e.ID == "" || e.Bytes <= 0 || e.Bytes > limit || !filepath.IsLocal(e.File) || strings.ContainsAny(e.File, "/\\:\x00?#") || strings.Contains(e.File, "..") {
@@ -100,7 +100,7 @@ func Identify(file string, mac bool) (id, version string, err error) {
 		return "", "", e
 	}
 	defer z.Close()
-	f, e := z.Open("Project2App/distribution.version")
+	f, e := z.Open("Runcask/distribution.version")
 	if e != nil {
 		return "", "", errors.New("找不到 Mac 分发版本文件")
 	}

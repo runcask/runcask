@@ -14,7 +14,7 @@ func TestCompression(t *testing.T) {
 			t.Fatal(s)
 		}
 	}
-	for _, s := range []string{"app/app.jar", "app/sql/001.sql", "Project2App.exe", "app/web/main.js"} {
+	for _, s := range []string{"app/app.jar", "app/sql/001.sql", "Runcask.exe", "app/web/main.js"} {
 		if packageMethod(s) != zip.Deflate {
 			t.Fatal(s)
 		}

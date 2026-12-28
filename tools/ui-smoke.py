@@ -9,11 +9,11 @@ import time
 
 tools = Path(__file__).resolve().parent
 if sys.platform != "darwin" or len(sys.argv) != 2:
-    raise SystemExit("On macOS, run python3 tools/ui-smoke.py path/to/Project2App-Mac.zip")
+    raise SystemExit("On macOS, run python3 tools/ui-smoke.py path/to/Runcask-Mac.zip")
 with tempfile.TemporaryDirectory() as temp:
     root = Path(temp).resolve()
     subprocess.run(["ditto", "-x", "-k", Path(sys.argv[1]).resolve(), root], check=True)
-    base = root / "Project2App"
+    base = root / "Runcask"
     data = root / "private"
     client = root / "web-test"
     overlay = tools.parent / "desktop/mac/compat.json"

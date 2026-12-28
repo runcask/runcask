@@ -1,10 +1,10 @@
-# Project2App 1.5.4 试用指南
+# Runcask 1.5.4 试用指南
 
 工作台含 Apple 芯片和 Intel 两种 Mac 可执行文件，目标系统为 macOS 13 或更高版本。已在 Apple 芯片上测试。工作台会为 Intel Mac 选择对应的 JDK 8、21、25 和 PostgreSQL 包。Intel 硬件上的完整启动流程仍待验证。它将可信 Java 项目构建成 Windows x64 的单文件安装包。接收方安装时会解压程序和运行库，启动后在本机运行真实的服务。数据库写入留在接收方电脑上。
 
 ## 第一次使用
 
-完整解压后打开 [Project2App.app](Project2App.app)，保留旁边的 bin、tools、Windows-C2C 和 examples。Mac 分发包只携带工具、离线组件和两个示例，不含 C2C 业务工程、个人数据库、历史版本和签名证书。首次使用可点「导入项目」选择工程，或点「试用计数器」自动填入示例目录、H2 和初始化脚本，核对后按向导构建。要添加另一个项目，点左侧项目名称旁的「＋」。每个项目单独保存数据。下文另有手动配置 SQLite 的步骤。
+完整解压后打开 [Runcask.app](Runcask.app)，保留旁边的 bin、tools、Windows-C2C 和 examples。Mac 分发包只携带工具、离线组件和两个示例，不含 C2C 业务工程、个人数据库、历史版本和签名证书。首次使用可点「导入项目」选择工程，或点「试用计数器」自动填入示例目录、H2 和初始化脚本，核对后按向导构建。要添加另一个项目，点左侧项目名称旁的「＋」。每个项目单独保存数据。下文另有手动配置 SQLite 的步骤。
 
 ### 从首页继续上一次工作
 
@@ -56,7 +56,7 @@
 bash tools/portable.sh gradle
 bash tools/portable.sh postgresql
 mkdir -p local/exports
-bin/project2app build -offline -db postgresql -sql seeds/visits.sql -out local/pg-counter examples/gradle-shop
+bin/runcask build -offline -db postgresql -sql seeds/visits.sql -out local/pg-counter examples/gradle-shop
 bin/pack -bundle local/pg-counter -id p-706f737467726573 -title PG计数器 -version 1.5.4 -dest local/exports/PG.exe
 ```
 
@@ -81,7 +81,7 @@ bin/pack -bundle local/pg-counter -id p-706f737467726573 -title PG计数器 -ver
 
 ### 再试多个服务
 
-添加 [examples/service-group](examples/service-group)，选择整个目录。向导识别根目录的 [project2app.json](examples/service-group/project2app.json)，不需要手工逐个加服务。示例无需数据库。
+添加 [examples/service-group](examples/service-group)，选择整个目录。向导识别根目录的 [runcask.json](examples/service-group/runcask.json)，不需要手工逐个加服务。示例无需数据库。
 
 ```json
 {
@@ -107,11 +107,11 @@ Gradle 的 application 项目会处理入口和运行依赖。常见 Spring Boot
 
 Gradle 8.14.3、9.2.1、PostgreSQL、SQLite 和 H2 驱动可按需联网下载至用户目录并检查 SHA-256。Java 25 配合 Gradle 9。Java 8、21、25 的 Mac JDK 和对应的 Windows JRE 可按需下载。Java 17、Maven、Node、MySQL、Redis 等工具的自动安装需要 Homebrew。工作台会先显示待安装清单，不主动开启系统服务。已有同名文件校验异常时请先核对来源。
 
-默认缓存位于 `~/Library/Application Support/Project2App` 下的 portable 和 runtimes。开发工具下载与项目的构建依赖联网开关分开。离线模式需要已有依赖，无法阻止工程本身联网。构建副本和临时库仍以当前用户权限运行。只运行可信项目、插件、JAR 和 SQL。手动变更工具或外部依赖后选择强制重建。
+默认缓存位于 `~/Library/Application Support/Runcask` 下的 portable 和 runtimes。开发工具下载与项目的构建依赖联网开关分开。离线模式需要已有依赖，无法阻止工程本身联网。构建副本和临时库仍以当前用户权限运行。只运行可信项目、插件、JAR 和 SQL。手动变更工具或外部依赖后选择强制重建。
 
 ### 可选命令行操作
 
-进入解压后的 Project2App 根目录。以下是 Java 25 和 SQLite 的独立示例，输出目录或文件名已存在时请改用新名字。新应用请另选固定的 p- 加 16 位小写十六进制标识，升级同一应用继续使用原标识。
+进入解压后的 Runcask 根目录。以下是 Java 25 和 SQLite 的独立示例，输出目录或文件名已存在时请改用新名字。新应用请另选固定的 p- 加 16 位小写十六进制标识，升级同一应用继续使用原标识。
 
 ```bash
 bash tools/java-runtimes.sh jdk25
@@ -119,7 +119,7 @@ bash tools/java-runtimes.sh jre25.zip
 bash tools/portable.sh gradle9
 bash tools/portable.sh sqlite
 mkdir -p local/exports
-bin/project2app build -offline -java 25 -db sqlite -sql seeds/visits.sql -out local/counter25 examples/gradle-shop
+bin/runcask build -offline -java 25 -db sqlite -sql seeds/visits.sql -out local/counter25 examples/gradle-shop
 bin/pack -bundle local/counter25 -id p-677261646c652501 -title 本地计数器 -dest local/exports/Counter.exe
 (cd local/exports && shasum -a 256 -c Counter.exe.sha256)
 ```
@@ -129,7 +129,7 @@ Java 17 的三服务示例需要本机已有 JDK 17。
 ```bash
 bash tools/portable.sh gradle
 mkdir -p local/exports
-bin/project2app build -offline -out local/group examples/service-group
+bin/runcask build -offline -out local/group examples/service-group
 bin/pack -bundle local/group -id p-7365727669636501 -title 多服务示例 -dest local/exports/Services.exe
 ```
 
@@ -143,11 +143,11 @@ bin/pack -bundle local/group -id p-7365727669636501 -title 多服务示例 -dest
 
 ## 1.5.4 的数据与升级
 
-**在 Windows 打开或退出**　安装后双击桌面快捷方式，工作台会在浏览器打开。关闭网页后，应用可能仍在运行。点通知区域里的 Project2App 图标可再次打开工作台，右键可选「停止应用并退出工作台」。安装新版本或卸载前请先退出。托盘不可用时，可再次双击快捷方式进入工作台。应用内的「停止」只停止当前项目。首次安装可选择是否安装。已有版本才提供升级、卸载和取消，卸载还需要再次确认。
+**在 Windows 打开或退出**　安装后双击桌面快捷方式，工作台会在浏览器打开。关闭网页后，应用可能仍在运行。点通知区域里的 Runcask 图标可再次打开工作台，右键可选「停止应用并退出工作台」。安装新版本或卸载前请先退出。托盘不可用时，可再次双击快捷方式进入工作台。应用内的「停止」只停止当前项目。首次安装可选择是否安装。已有版本才提供升级、卸载和取消，卸载还需要再次确认。
 
 **核对界面文案**　前端国际化文案被误判时，在项目设置里填写「已核对的界面文案」，每行输入一条完整的可公开短语，保存后再构建。命令行可用 `-ui-labels` 指定。只适用于前端对象的 password、passwd、pwd 和 token 文本标签，最多 32 条。匹配后仍会显示提示。清单保存匹配摘要，项目设置本身会保存输入文字，切勿填写真实口令或密钥。模板不继承这些例外。环境变量使用 local 等示例回退值或特定数据库弱口令默认值时会提醒，请在对外演示前移除。
 
-**首次打开**　请从工作台或本机启动器进入，启动链接仅可使用一次。不要把启动地址发给别人。全新 Mac 分发版按需创建项目，清单位于 `~/Library/Application Support/Project2App/studio/`。已有 `C2C/studio` 的电脑沿用原位置，不移动旧数据。用 `P2A_DATA` 可指定其他数据根目录。
+**首次打开**　请从工作台或本机启动器进入，启动链接仅可使用一次。不要把启动地址发给别人。全新 Mac 分发版按需创建项目，清单位于 `~/Library/Application Support/Runcask/studio/`。已有 `C2C/studio` 的电脑沿用原位置，不移动旧数据。用 `P2A_DATA` 可指定其他数据根目录。
 
 **迁移演示库**　适用于通用项目的 MySQL、PostgreSQL、H2 和 SQLite。保留原脚本内容和顺序，在 SQL 列表末尾另起一行填写 `migrations/V2__add_note.sql`。后续使用 `V3__说明.sql` 等递增编号，文件名需以大写 V 和正整数开头，编号后写两个下划线。工具按列表顺序运行，不会自动扫描目录。编号迁移文件内请直接写 SQL，不要嵌套 SOURCE 指令。原版 C2C 专用固定脚本、数据库改名、改动已执行脚本或更换引擎均不支持自动迁移。
 
@@ -155,7 +155,7 @@ bin/pack -bundle local/group -id p-7365727669636501 -title 多服务示例 -dest
 2. 先停服并备份，构建新版本，更新程序后首次启动时会核对历史脚本摘要，在冷备份后对独立副本执行新增脚本。脚本出错时不切换原目录。成功后记录累计摘要，重启不重跑。业务程序自身启动失败、外部副作用或业务数据逻辑错误不会触发自动回滚。
 3. 需要回退时，先保存最新数据，再用匹配版本和迁移前备份恢复。用新版恢复旧备份后再次启动仍会执行新增迁移。恢复备份会替换托管数据，请先保留其他自定义目录。
 
-**凭据和备份**　冷备份覆盖实例目录中的 `data`、`uploads`、`upload-dir`、`files`、`storage` 和 `state.bin`。Mac 新写的实例凭据由本机独立密钥保护。默认密钥文件为 `~/Library/Application Support/Project2App/keys/state-v1.key`，请在受保护的位置与数据备份分开保存，丢失后无法恢复加密凭据。该文件不属于更新签名密钥。旧明文实例可读，已有备份不会自动重新加密。Windows 沿用当前账户的 DPAPI。实例凭据以外的业务文件并未整体加密。
+**凭据和备份**　冷备份覆盖实例目录中的 `data`、`uploads`、`upload-dir`、`files`、`storage` 和 `state.bin`。Mac 新写的实例凭据由本机独立密钥保护。默认密钥文件为 `~/Library/Application Support/Runcask/keys/state-v1.key`，请在受保护的位置与数据备份分开保存，丢失后无法恢复加密凭据。该文件不属于更新签名密钥。旧明文实例可读，已有备份不会自动重新加密。Windows 沿用当前账户的 DPAPI。实例凭据以外的业务文件并未整体加密。
 
 **构建设置**　在项目配置中可调 Java 堆上限（默认 384 MB，可选 128 至 16384 MB）、健康检查路径（要求返回 2xx）、附加代理路径（逗号分隔，保留前缀）以及相对前端目录的产物路径。命令行分别使用 `-heap`、`-health`、`-routes`、`-web-dir`。MySQL 应用默认使用增删改查权限。使用受信任的自动建表框架时可开启表结构权限（`-ddl on`），这也允许删表、触发器、存储过程、临时表和锁表。开启后若无额外 SQL 文件，应用自己的 Spring 初始化配置会生效。启动脚本可能多次执行，请先检查幂等性。PostgreSQL 项目使用本库所有者角色。
 
@@ -190,15 +190,15 @@ bin/pack -bundle local/group -id p-7365727669636501 -title 多服务示例 -dest
 在 Mac 工作台根目录执行。发布密钥只创建一次，保存在项目外并单独安全备份。不要把私钥放进发布目录或发送给接收者。更新签名独立于操作系统的代码签名。
 
 ```bash
-mkdir -p "$HOME/.project2app-keys"
-chmod 700 "$HOME/.project2app-keys"
-bin/pack update-key -key "$HOME/.project2app-keys/myapp.key"
+mkdir -p "$HOME/.runcask-keys"
+chmod 700 "$HOME/.runcask-keys"
+bin/pack update-key -key "$HOME/.runcask-keys/myapp.key"
 ```
 
 记录屏幕上输出的公钥。将同一项目的新安装包放到独立发布目录，项目标识保持一致并提高版本。以下示例假定 PG.exe 已生成。
 
 ```bash
-bin/pack update-feed -key "$HOME/.project2app-keys/myapp.key" -file local/exports/PG.exe -out local/exports/pg.json
+bin/pack update-feed -key "$HOME/.runcask-keys/myapp.key" -file local/exports/PG.exe -out local/exports/pg.json
 ```
 
 只把相应的 JSON 和安装包复制到同一发布目录，先提供安装包再更新清单。Mac 分发 ZIP 也可用同一命令签署，请使用独立的清单名。不同项目应使用不同密钥与清单。发布者需自行提供本地文件或 HTTPS 服务，本工具不会自动上传。

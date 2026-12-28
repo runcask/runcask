@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"project2app/internal/build"
-	"project2app/internal/detect"
-	"project2app/internal/jvm"
+	"runcask/internal/build"
+	"runcask/internal/detect"
+	"runcask/internal/jvm"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -178,7 +178,7 @@ func seedText(dir string) (string, error) {
 	return output.String(), nil
 }
 
-const noDB = "-- project2app no database\n"
+const noDB = "-- runcask no database\n"
 
 func customSeed(dir string, p detect.Project) (string, error) {
 	a := p.Adapt

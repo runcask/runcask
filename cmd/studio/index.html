@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Project2App · 本机工作台</title>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Runcask · 本机工作台</title>
 <style nonce="__TOKEN__">__CSS__</style></head>
 <body>
-<aside><div class="logo" data-icon="M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5">Project2App</div>
+<aside><div class="logo" data-icon="M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5">Runcask</div>
 <div class="builder pick"><select aria-label="切换当前项目" id="select"></select><button id="newShortcut" title="添加项目" aria-label="添加项目" data-icon="M5 12h14M12 5v14"></button></div>
 <nav aria-label="工作台导航"><small class="navGroup">项目</small><button class="on" data-tab="home" data-icon="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z">应用概览</button>
 <button class="builder" id="guideStart" data-icon="M3 4h18v16H3z M8 12l3 3 6-6">打包向导</button>
@@ -12,7 +12,7 @@
 <button class="builder" data-tab="env" data-icon="M3 13h4l3-9 4 16 3-9h4">环境检查</button>
 <button data-tab="updates" data-icon="M19 11a7 7 0 1 0-2 6 M19 5v6h-6">版本更新<span id="updateDot" hidden> · 新</span></button>
 <button data-tab="log" data-icon="M3 4h18v16H3z M7 9l3 3-3 3 M13 15h4">运行日志</button></nav>
-<footer><button id="quit" data-icon="M8 4a9 9 0 1 0 8 0 M12 2v10">退出工作台</button><small id="toolVersion">Project2App</small></footer></aside>
+<footer><button id="quit" data-icon="M8 4a9 9 0 1 0 8 0 M12 2v10">退出工作台</button><small id="toolVersion">Runcask</small></footer></aside>
 <main><div id="wrap"><header><h1 id="title">应用概览</h1><div class="row"><span id="status" role="status" class="tag">连接中</span><button id="openSearch" aria-label="快速访问" data-icon="M17 17l4 4M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0">搜索 <kbd id="keys">⌘ K</kbd></button></div></header><p id="notice" class="note err"></p>
 <section id="catalogRescue" hidden role="alert"><h2>找回项目设置和模板</h2>
 <p id="catalogSummary" class="note"></p><button id="restoreCatalog" class="primary">从配置副本恢复</button></section>
@@ -101,7 +101,7 @@
 <div class="actions minor"><button type="button" id="updateTemplate">更新所选模板</button><button type="button" id="deleteTemplate">删除所选模板</button></div>
 <details id="exchange"><summary>跨电脑复制或导入模板</summary>
 <p class="sub">点「生成模板文本」可查看所选模板。检查品牌文案和路径后再复制。在另一台电脑粘贴并导入，只会新增模板，不会覆盖项目或运行脚本。</p>
-<textarea id="templateJSON" rows="5" spellcheck="false" aria-label="模板 JSON" placeholder="在此粘贴 Project2App 模板 JSON"></textarea>
+<textarea id="templateJSON" rows="5" spellcheck="false" aria-label="模板 JSON" placeholder="在此粘贴 Runcask 模板 JSON"></textarea>
 <div class="row"><button type="button" id="showTemplate">生成模板文本</button><button type="button" id="copyTemplate">复制文本</button><button type="button" id="importTemplate">导入为新模板</button></div></details>
 <p class="sub">保存当前表单的构建、数据库和品牌设置。不会复制名称、源码目录、图标、联网许可、更新源或业务数据。应用后请确认设置并保存。</p></details>
 <div class="fields"><label>应用名称<input required maxlength="32" id="appTitle" placeholder="例如 校园集市"></label>

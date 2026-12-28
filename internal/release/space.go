@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"project2app/internal/build"
-	"project2app/internal/detect"
-	"project2app/internal/disk"
-	"project2app/internal/jvm"
-	"project2app/internal/probe"
+	"runcask/internal/build"
+	"runcask/internal/detect"
+	"runcask/internal/disk"
+	"runcask/internal/jvm"
+	"runcask/internal/probe"
 )
 
 func FreeBytes(dir string) (int64, bool) { return disk.FreeBytes(dir) }

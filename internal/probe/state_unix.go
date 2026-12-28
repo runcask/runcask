@@ -22,7 +22,13 @@ func stateKey(create bool) ([]byte, error) {
 		if e != nil {
 			return nil, e
 		}
-		dir = filepath.Join(base, "Project2App", "keys")
+		dir = filepath.Join(base, "Runcask", "keys")
+		if _, err := os.Lstat(filepath.Join(dir, "state-v1.key")); os.IsNotExist(err) {
+			legacy := filepath.Join(base, "Project2App", "keys")
+			if _, err := os.Lstat(filepath.Join(legacy, "state-v1.key")); err == nil {
+				dir = legacy
+			}
+		}
 	}
 	if create {
 		if e := os.MkdirAll(dir, 0700); e != nil {

@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"project2app/internal/build"
-	"project2app/internal/disk"
-	"project2app/internal/jvm"
+	"runcask/internal/build"
+	"runcask/internal/disk"
+	"runcask/internal/jvm"
 	"strings"
 )
 

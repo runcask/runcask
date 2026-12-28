@@ -129,14 +129,20 @@ func InspectService(root string, java int) Project {
 	return p
 }
 func Inspect(root string, o Choices) Project {
-	file := filepath.Join(root, "project2app.json")
+	name := "runcask.json"
+	file := filepath.Join(root, name)
 	st, e := os.Lstat(file)
 	if os.IsNotExist(e) {
-		return inspectSingle(root, o)
+		name = "project2app.json"
+		file = filepath.Join(root, name)
+		st, e = os.Lstat(file)
+		if os.IsNotExist(e) {
+			return inspectSingle(root, o)
+		}
 	}
 	bad := func(msg string) Project {
 		p := Project{Version: Version, Adapt: &Plan{}}
-		p.fail("SERVICES", "project2app.json", msg)
+		p.fail("SERVICES", name, msg)
 		return p
 	}
 	if e != nil || !st.Mode().IsRegular() || st.Size() > 64<<10 {

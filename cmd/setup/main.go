@@ -5,7 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"project2app/internal/release"
+	"runcask/internal/release"
 	"runtime"
 )
 
@@ -22,7 +22,7 @@ const (
 
 func linkName(p release.Product) string {
 	if p.ID == "C2C" && p.Title == release.DefaultProduct().Title {
-		return "C2C Project2App.lnk"
+		return "C2C Runcask.lnk"
 	}
 	return p.Title + " (" + p.ID + ").lnk"
 }
@@ -32,7 +32,7 @@ func main() {
 		return
 	}
 	if e := run(); e != nil {
-		dialog("Project2App · 操作未完成", e.Error(), failure)
+		dialog("Runcask · 操作未完成", e.Error(), failure)
 	}
 }
 func run() error {
@@ -48,9 +48,9 @@ func run() error {
 	if !filepath.IsAbs(dir) {
 		return fmt.Errorf("未找到当前用户的应用目录")
 	}
-	root := filepath.Join(dir, "Project2App", p.ID)
+	root := filepath.Join(dir, "Runcask", p.ID)
 	program := filepath.Join(root, "program")
-	path := filepath.Join(program, "Project2App.exe")
+	path := filepath.Join(program, "Runcask.exe")
 	caption := p.Title + "   " + p.Version
 	if p.Brand.Publisher != "" {
 		caption += "  ·  " + p.Brand.Publisher

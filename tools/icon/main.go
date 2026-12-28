@@ -1,4 +1,4 @@
-// Command icon writes the Project2App icon for the local macOS application.
+// Command icon writes the Runcask icon for the local macOS application.
 package main
 
 import (
@@ -6,7 +6,7 @@ import (
 	"encoding/binary"
 	"image/png"
 	"os"
-	"project2app/internal/artwork"
+	"runcask/internal/artwork"
 )
 
 func main() {

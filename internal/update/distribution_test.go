@@ -9,8 +9,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"project2app/internal/probe"
-	"project2app/internal/release"
+	"runcask/internal/probe"
+	"runcask/internal/release"
 	"testing"
 	"time"
 )
@@ -107,7 +107,7 @@ func TestMacUpdateInstall(t *testing.T) {
 	if e := exec.Command("/usr/bin/ditto", "-x", "-k", path, base).Run(); e != nil {
 		t.Fatal(e)
 	}
-	root := filepath.Join(base, "Project2App")
+	root := filepath.Join(base, "Runcask")
 	// Simulate a prior distribution receipt on a disposable copy.
 	file := filepath.Join(root, "distribution.version")
 	if e := os.WriteFile(file, []byte("1.0.0\n"), 0600); e != nil {

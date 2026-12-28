@@ -5,8 +5,8 @@ import (
 	"errors"
 	"io"
 	"path/filepath"
-	"project2app/internal/detect"
-	"project2app/internal/release"
+	"runcask/internal/detect"
+	"runcask/internal/release"
 	"slices"
 	"strings"
 	"unicode"
@@ -74,13 +74,13 @@ func importTemplate(raw string) (request, error) {
 		Format   string
 		Template *projectTemplate
 	}
-	bad := errors.New("无法导入，请粘贴完整的 Project2App 模板 JSON，不含项目或更新设置")
+	bad := errors.New("无法导入，请粘贴完整的 Runcask 模板 JSON，不含项目或更新设置")
 	if len(raw) > 32<<10 {
 		return request{}, errors.New("模板超过 32 KiB")
 	}
 	dec := json.NewDecoder(strings.NewReader(raw))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&v) != nil || dec.Decode(new(any)) != io.EOF || v.Format != "Project2App/template/1" || v.Template == nil {
+	if dec.Decode(&v) != nil || dec.Decode(new(any)) != io.EOF || (v.Format != "Runcask/template/1" && v.Format != "Project2App/template/1") || v.Template == nil {
 		return request{}, bad
 	}
 	item := v.Template

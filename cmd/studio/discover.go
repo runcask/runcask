@@ -4,8 +4,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"project2app/internal/jvm"
-	"project2app/internal/release"
+	"runcask/internal/jvm"
+	"runcask/internal/release"
 	"runtime"
 	"strings"
 )

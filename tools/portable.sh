@@ -2,7 +2,11 @@
 # Download only named packages. Work in a private staging directory, never overwrite a different installation.
 set -euo pipefail
 umask 077
-dir="${P2A_PORTABLE:-$HOME/Library/Application Support/Project2App/portable}"
+default_dir="$HOME/Library/Application Support/Runcask/portable"
+if [ ! -d "$default_dir" ] && [ -d "$HOME/Library/Application Support/Project2App/portable" ]; then
+  default_dir="$HOME/Library/Application Support/Project2App/portable"
+fi
+dir="${P2A_PORTABLE:-$default_dir}"
 mkdir -p "$dir"
 stage=$(mktemp -d "$dir/.fetch.XXXXXX")
 trap 'rm -rf "$stage"' EXIT

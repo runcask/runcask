@@ -9,8 +9,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"project2app/internal/build"
-	"project2app/internal/release"
+	"runcask/internal/build"
+	"runcask/internal/release"
 	"slices"
 	"sort"
 	"strconv"
@@ -672,13 +672,13 @@ func (s *studio) retire(ctx context.Context, confirm retireConfirm) error {
 }
 
 func (s *studio) trashFolder(ctx context.Context, dir string) (string, error) {
-	helper := filepath.Join(s.base, "Project2App.app", "Contents", "MacOS", "Project2App")
+	helper := filepath.Join(s.base, "Runcask.app", "Contents", "MacOS", "Runcask")
 	tctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(tctx, helper, "--trash-staged-exports", dir)
 	out, e := cmd.Output()
 	if e != nil || !filepath.IsAbs(string(out)) {
-		return dir, errors.New("系统未能移动到废纸篓，请检查磁盘及权限。若文件未复原，请检查废纸篓或输出目录中的 Project2App 文件夹")
+		return dir, errors.New("系统未能移动到废纸篓，请检查磁盘及权限。若文件未复原，请检查废纸篓或输出目录中的 Runcask 文件夹")
 	}
 	return string(out), nil
 }
@@ -691,7 +691,7 @@ func stageRetirementChecked(src, trash string, files []string, verify func(strin
 	if len(files) == 0 {
 		return commit()
 	}
-	dst, e := os.MkdirTemp(trash, "Project2App-")
+	dst, e := os.MkdirTemp(trash, "Runcask-")
 	if e != nil {
 		return e
 	}

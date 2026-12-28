@@ -9,8 +9,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"project2app/internal/disk"
-	"project2app/internal/jvm"
+	"runcask/internal/disk"
+	"runcask/internal/jvm"
 	"runtime"
 	"sort"
 )

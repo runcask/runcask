@@ -9,7 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"project2app/internal/disk"
+	"runcask/internal/disk"
 )
 
 func CreatePublisherKey(path string) (string, error) {

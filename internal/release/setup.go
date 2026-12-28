@@ -13,13 +13,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"project2app/internal/artwork"
-	"project2app/internal/audit"
-	"project2app/internal/build"
-	"project2app/internal/disk"
-	"project2app/internal/jvm"
-	"project2app/internal/probe"
-	"project2app/internal/stream"
+	"runcask/internal/artwork"
+	"runcask/internal/audit"
+	"runcask/internal/build"
+	"runcask/internal/disk"
+	"runcask/internal/jvm"
+	"runcask/internal/probe"
+	"runcask/internal/stream"
 	"strings"
 )
 
@@ -170,7 +170,7 @@ func PublishWithSigning(ctx context.Context, bin, bundle, deps, dest string, pro
 		}
 		launcher = target
 	}
-	if e = add(launcher, "Project2App.exe"); e != nil {
+	if e = add(launcher, "Runcask.exe"); e != nil {
 		return e
 	}
 	jre := jvm.Windows(deps, project.JVM())
@@ -297,7 +297,7 @@ func expandContext(ctx context.Context, src, out string) error {
 		if e := ctx.Err(); e != nil {
 			return e
 		}
-		if !(strings.HasPrefix(f.Name, "app/") || strings.HasPrefix(f.Name, "deps/") || f.Name == "Project2App.exe" || f.Name == "product.json" || f.Name == "product.ico") {
+		if !(strings.HasPrefix(f.Name, "app/") || strings.HasPrefix(f.Name, "deps/") || f.Name == "Runcask.exe" || f.Name == "product.json" || f.Name == "product.ico") {
 			return errors.New("未知文件")
 		}
 		n, e := filepath.Localize(f.Name)
@@ -330,7 +330,7 @@ func expandContext(ctx context.Context, src, out string) error {
 	if _, e = InstalledProduct(out); e != nil {
 		return e
 	}
-	if e = checkLauncher(filepath.Join(out, "Project2App.exe")); e != nil {
+	if e = checkLauncher(filepath.Join(out, "Runcask.exe")); e != nil {
 		return e
 	}
 	if e = probe.ValidateContext(ctx, filepath.Join(out, "app")); e != nil {

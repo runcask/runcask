@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"project2app/internal/detect"
+	"runcask/internal/detect"
 )
 
 func buildServices(ctx context.Context, root, tmp string, r *Report, o Options) error {

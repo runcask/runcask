@@ -4,7 +4,11 @@ set -euo pipefail
 umask 077
 requested="${1:-}"
 case "$requested" in ""|jdk8|jdk21|jdk25|jre8.zip|jre21.zip|jre25.zip) ;; *) exit 2 ;; esac
-dir="${P2A_RUNTIMES:-$HOME/Library/Application Support/Project2App/runtimes}"
+default_dir="$HOME/Library/Application Support/Runcask/runtimes"
+if [ ! -d "$default_dir" ] && [ -d "$HOME/Library/Application Support/Project2App/runtimes" ]; then
+  default_dir="$HOME/Library/Application Support/Project2App/runtimes"
+fi
+dir="${P2A_RUNTIMES:-$default_dir}"
 mkdir -p "$dir"
 tmp=$(mktemp -d "$dir/.fetch.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT

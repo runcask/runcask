@@ -5,7 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"project2app/internal/update"
+	"runcask/internal/update"
 )
 
 type publication struct {

@@ -28,8 +28,8 @@ def create(destination, local, identity, profile):
         raise SystemExit("本地测试包不提交公证")
     with tempfile.TemporaryDirectory(dir=output.parent) as folder:
         stage = Path(folder)
-        root = stage / "Project2App"
-        app = root / "Project2App.app"
+        root = stage / "Runcask"
+        app = root / "Runcask.app"
         root.mkdir()
         run("ditto", "--noextattr", "--noqtn", BASE / app.name, app)
         version = subprocess.check_output([BASE / "bin/studio", "--version"], timeout=10, text=True).strip()
@@ -37,7 +37,7 @@ def create(destination, local, identity, profile):
             if plistlib.load(f)["CFBundleShortVersionString"] != version:
                 raise SystemExit("Mac 界面与工作台版本不同，请先重新构建")
         (root / "distribution.version").write_text(version + "\n", encoding="ascii")
-        files = ["bin/studio", "bin/pack", "bin/project2app", "bin/studio.exe", "bin/setup-stub.exe",
+        files = ["bin/studio", "bin/pack", "bin/runcask", "bin/studio.exe", "bin/setup-stub.exe",
                  "tools/java-runtimes.sh", "tools/portable.sh", "PORTABLE.md"]
         for component in ["jre.zip", "mysql.zip", "dotnet.zip", "win-x64-based-readytorun.zip"]:
             files.append("Windows-C2C/deps/" + component)
@@ -59,7 +59,7 @@ def create(destination, local, identity, profile):
         flags = ["--force", "--sign", "-" if local else identity]
         if not local:
             flags.extend(["--options", "runtime", "--timestamp"])
-        for executable in [root / "bin" / n for n in ("project2app", "studio", "pack")] + [app]:
+        for executable in [root / "bin" / n for n in ("runcask", "studio", "pack")] + [app]:
             run("codesign", *flags, executable)
             run("codesign", "--verify", "--deep", "--strict", executable)
         def write_receipt():

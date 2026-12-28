@@ -3,7 +3,7 @@ package probe
 import (
 	"os"
 	"path/filepath"
-	"project2app/internal/detect"
+	"runcask/internal/detect"
 	"strings"
 	"testing"
 )

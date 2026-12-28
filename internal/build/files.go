@@ -11,8 +11,8 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"project2app/internal/detect"
-	"project2app/internal/stream"
+	"runcask/internal/detect"
+	"runcask/internal/stream"
 	"regexp"
 	"strings"
 )

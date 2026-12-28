@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"project2app/internal/build"
+	"runcask/internal/build"
 	"strings"
 )
 

@@ -52,7 +52,7 @@ func TestGeneric(t *testing.T) {
 		}
 		defer response.Body.Close()
 		b, e := io.ReadAll(response.Body)
-		if e != nil || !strings.Contains(string(b), "Project2App") {
+		if e != nil || !strings.Contains(string(b), "Runcask") {
 			t.Error("HTTP response")
 			return
 		}

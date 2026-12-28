@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
-	"project2app/internal/release"
+	"runcask/internal/release"
 )
 
 func main() {

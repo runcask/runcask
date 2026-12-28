@@ -62,7 +62,7 @@ func startTray(title, iconFile string, reopen func(), quit func() bool) func() {
 		}
 		data := trayData{id: 1, flags: 7, message: callback, icon: icon}
 		data.size = uint32(unsafe.Sizeof(data))
-		copy(data.tip[:127], syscall.StringToUTF16("Project2App · "+title))
+		copy(data.tip[:127], syscall.StringToUTF16("Runcask · "+title))
 		send := func(op uintptr) bool { ok, _, _ := notify.Call(op, uintptr(unsafe.Pointer(&data))); return ok != 0 }
 		restart, _, _ := user.NewProc("RegisterWindowMessageW").Call(uintptr(unsafe.Pointer(trayText("TaskbarCreated"))))
 		popup := func(hwnd uintptr) {
@@ -85,11 +85,11 @@ func startTray(title, iconFile string, reopen func(), quit func() bool) func() {
 			if id == 2 {
 				if quit() {
 					var tip [128]uint16
-					copy(tip[:127], syscall.StringToUTF16("Project2App · 正在停止应用并退出…"))
+					copy(tip[:127], syscall.StringToUTF16("Runcask · 正在停止应用并退出…"))
 					data.tip = tip
 					send(1)
 				} else {
-					user.NewProc("MessageBoxW").Call(hwnd, uintptr(unsafe.Pointer(trayText("请先等待当前任务完成，再退出工作台。"))), uintptr(unsafe.Pointer(trayText("Project2App"))), 64)
+					user.NewProc("MessageBoxW").Call(hwnd, uintptr(unsafe.Pointer(trayText("请先等待当前任务完成，再退出工作台。"))), uintptr(unsafe.Pointer(trayText("Runcask"))), 64)
 				}
 			}
 		}
@@ -115,7 +115,7 @@ func startTray(title, iconFile string, reopen func(), quit func() bool) func() {
 			}
 			return 0
 		})
-		class := trayClass{callback: handler, instance: instance, icon: icon, name: trayText("Project2App.Notification")}
+		class := trayClass{callback: handler, instance: instance, icon: icon, name: trayText("Runcask.Notification")}
 		atom, _, _ := user.NewProc("RegisterClassW").Call(uintptr(unsafe.Pointer(&class)))
 		if atom == 0 {
 			ready <- 0
@@ -146,7 +146,7 @@ func startTray(title, iconFile string, reopen func(), quit func() bool) func() {
 	}()
 	hwnd := <-ready
 	if hwnd == 0 {
-		user.NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(trayText("系统托盘不可用。关闭浏览器后可双击快捷方式重新进入工作台并退出。"))), uintptr(unsafe.Pointer(trayText("Project2App"))), 64)
+		user.NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(trayText("系统托盘不可用。关闭浏览器后可双击快捷方式重新进入工作台并退出。"))), uintptr(unsafe.Pointer(trayText("Runcask"))), 64)
 	}
 	return func() {
 		if hwnd != 0 {

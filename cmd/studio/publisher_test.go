@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"project2app/internal/release"
-	"project2app/internal/update"
+	"runcask/internal/release"
+	"runcask/internal/update"
 	"testing"
 )
 

@@ -16,13 +16,13 @@ import (
 	"os/signal"
 	"path/filepath"
 
-	"project2app/internal/artwork"
-	"project2app/internal/audit"
-	"project2app/internal/build"
-	"project2app/internal/detect"
-	"project2app/internal/probe"
-	"project2app/internal/release"
-	"project2app/internal/update"
+	"runcask/internal/artwork"
+	"runcask/internal/audit"
+	"runcask/internal/build"
+	"runcask/internal/detect"
+	"runcask/internal/probe"
+	"runcask/internal/release"
+	"runcask/internal/update"
 	"runtime"
 	"strings"
 	"sync"
@@ -560,12 +560,18 @@ func main() {
 		s.loadRuntime()
 	} else {
 		base = filepath.Dir(base)
-		s.root = filepath.Join(os.Getenv("HOME"), "Library", "Application Support", "Project2App")
-		legacy := filepath.Join(s.root, "C2C")
-		if _, err := os.Stat(filepath.Join(legacy, "studio")); err == nil {
-			s.root = legacy
+		s.root = filepath.Join(os.Getenv("HOME"), "Library", "Application Support", "Runcask")
+		if _, err := os.Stat(filepath.Join(s.root, "studio")); os.IsNotExist(err) {
+			legacyRoot := filepath.Join(os.Getenv("HOME"), "Library", "Application Support", "Project2App")
+			if _, err := os.Stat(filepath.Join(legacyRoot, "C2C", "studio")); err == nil {
+				s.root = filepath.Join(legacyRoot, "C2C")
+			} else if _, err := os.Stat(filepath.Join(legacyRoot, "studio")); err == nil {
+				s.root = legacyRoot
+			}
 		}
-		if d := os.Getenv("P2A_DATA"); d != "" {
+		if d := os.Getenv("RUNCASK_DATA"); d != "" {
+			s.root = d
+		} else if d := os.Getenv("P2A_DATA"); d != "" {
 			s.root = d
 		}
 		s.output = filepath.Join(base, "local", "exports")
@@ -611,7 +617,7 @@ func main() {
 		b, _ := os.ReadFile(link)
 		if strings.HasPrefix(string(b), "http://127.0.0.1:") {
 			if os.Getenv("P2A_PANEL") == "native" {
-				fmt.Println("Project2App Studio", string(b))
+				fmt.Println("Runcask Studio", string(b))
 			} else {
 				open(string(b))
 			}
@@ -825,7 +831,7 @@ func main() {
 		}
 	}()
 	if os.Getenv("P2A_PANEL") == "native" {
-		fmt.Println("Project2App Studio", launchURL)
+		fmt.Println("Runcask Studio", launchURL)
 	} else {
 		open(launchURL)
 	}

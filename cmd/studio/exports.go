@@ -7,7 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"project2app/internal/release"
+	"runcask/internal/release"
 	"strings"
 	"time"
 )

@@ -8,7 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"project2app/internal/detect"
+	"runcask/internal/detect"
 	"slices"
 	"testing"
 	"time"

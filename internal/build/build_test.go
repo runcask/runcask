@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"project2app/internal/detect"
+	"runcask/internal/detect"
 	"strings"
 	"testing"
 )

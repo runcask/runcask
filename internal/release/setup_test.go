@@ -4,7 +4,7 @@ import (
 	"archive/zip"
 	"os"
 	"path/filepath"
-	"project2app/internal/probe"
+	"runcask/internal/probe"
 	"testing"
 )
 

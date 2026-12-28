@@ -3,7 +3,7 @@ package main
 import (
 	"archive/zip"
 	"io"
-	"project2app/internal/release"
+	"runcask/internal/release"
 	"strconv"
 )
 

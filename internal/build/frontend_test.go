@@ -4,7 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"project2app/internal/detect"
+	"runcask/internal/detect"
 	"testing"
 )
 

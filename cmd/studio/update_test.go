@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"project2app/internal/update"
+	"runcask/internal/update"
 	"testing"
 )
 
@@ -28,7 +28,7 @@ func TestAutoChannel(t *testing.T) {
 		t.Fatal(e)
 	}
 	w := zip.NewWriter(f)
-	v, _ := w.Create("Project2App/distribution.version")
+	v, _ := w.Create("Runcask/distribution.version")
 	var major, minor, patch int
 	if _, err := fmt.Sscanf(update.Version, "%d.%d.%d", &major, &minor, &patch); err != nil {
 		t.Fatal(err)

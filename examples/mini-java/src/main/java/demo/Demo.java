@@ -14,6 +14,6 @@ public class Demo {
 
     @GetMapping({"/", "/api/hello"})
     public String hello() {
-        return "Project2App · Java 17 · 服务已启动";
+        return "Runcask · Java 17 · 服务已启动";
     }
 }

@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"project2app/internal/update"
+	"runcask/internal/update"
 )
 
 func publisher(action string, args []string) error {

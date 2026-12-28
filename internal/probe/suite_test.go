@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"project2app/internal/build"
-	"project2app/internal/detect"
+	"runcask/internal/build"
+	"runcask/internal/detect"
 	"strings"
 	"testing"
 	"time"
@@ -22,7 +22,7 @@ func TestSuiteHTTP(t *testing.T) {
 		folder, engine, body string
 		version              int
 	}{
-		{"http8", "http", "HTTP | Java 1.8", 8}, {"micronaut17-json", "micronaut", "Micronaut | Java 17", 17}, {"quarkus21", "quarkus", "Quarkus | Java 21", 21}, {"mini-java", "spring", "Project2App", 17},
+		{"http8", "http", "HTTP | Java 1.8", 8}, {"micronaut17-json", "micronaut", "Micronaut | Java 17", 17}, {"quarkus21", "quarkus", "Quarkus | Java 21", 21}, {"mini-java", "spring", "Runcask", 17},
 	} {
 		t.Run(c.folder, func(t *testing.T) {
 			cfg := Config{Bundle: filepath.Join(root, c.folder), JavaHome: os.Getenv("P2A_JAVA")}

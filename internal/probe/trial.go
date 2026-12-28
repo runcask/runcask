@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"project2app/internal/detect"
+	"runcask/internal/detect"
 	"strings"
 )
 
@@ -13,7 +13,7 @@ func TrialSQL(ctx context.Context, c Config, dbName string, files []detect.SQLFi
 	if !detect.ValidDatabase(dbName) || c.MySQLHome == "" {
 		return nil, fmt.Errorf("请检查 MySQL 路径和库名")
 	}
-	dir, e := os.MkdirTemp("", "project2app-sql-")
+	dir, e := os.MkdirTemp("", "runcask-sql-")
 	if e != nil {
 		return nil, e
 	}

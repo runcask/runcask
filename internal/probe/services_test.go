@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"project2app/internal/jvm"
+	"runcask/internal/jvm"
 	"strings"
 	"testing"
 	"time"

@@ -22,7 +22,7 @@ func fixture(t *testing.T) (Source, Document, string) {
 		t.Fatal(e)
 	}
 	w := zip.NewWriter(f)
-	v, _ := w.Create("Project2App/distribution.version")
+	v, _ := w.Create("Runcask/distribution.version")
 	v.Write([]byte("2.0.0"))
 	if w.Close() != nil || f.Close() != nil {
 		t.Fatal("zip")

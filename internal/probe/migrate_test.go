@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"project2app/internal/build"
+	"runcask/internal/build"
 	"strings"
 	"testing"
 )

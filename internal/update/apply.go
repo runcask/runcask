@@ -10,12 +10,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"project2app/internal/disk"
-	"project2app/internal/release"
+	"runcask/internal/disk"
+	"runcask/internal/release"
 	"strings"
 )
 
-var managed = []string{"bin/studio", "bin/pack", "bin/project2app", "bin/studio.exe", "bin/setup-stub.exe", "tools/portable.sh", "tools/java-runtimes.sh", "Windows-C2C/deps/jre.zip", "Windows-C2C/deps/mysql.zip", "Windows-C2C/deps/dotnet.zip", "Windows-C2C/deps/win-x64-based-readytorun.zip", "PORTABLE.md", "Project2App.app", "distribution.version", "distribution.json"}
+var managed = []string{"bin/studio", "bin/pack", "bin/runcask", "bin/studio.exe", "bin/setup-stub.exe", "tools/portable.sh", "tools/java-runtimes.sh", "Windows-C2C/deps/jre.zip", "Windows-C2C/deps/mysql.zip", "Windows-C2C/deps/dotnet.zip", "Windows-C2C/deps/win-x64-based-readytorun.zip", "PORTABLE.md", "Runcask.app", "distribution.version", "distribution.json"}
 
 func IsDistribution(root string) bool {
 	for _, n := range []string{"distribution.json", "distribution.version"} {
@@ -71,7 +71,7 @@ func checkMac(ctx context.Context, root, version string) error {
 	if len(hashes) != 0 {
 		return errors.New("工作台清单与文件不一致")
 	}
-	for _, n := range []string{"Project2App.app", "bin/studio", "bin/pack", "bin/project2app"} {
+	for _, n := range []string{"Runcask.app", "bin/studio", "bin/pack", "bin/runcask"} {
 		if e := exec.CommandContext(ctx, "/usr/bin/codesign", "--verify", "--deep", "--strict", filepath.Join(root, n)).Run(); e != nil {
 			return errors.New("Mac 签名完整性验证失败")
 		}
@@ -130,7 +130,7 @@ func ApplyMac(ctx context.Context, root, folder string, s Source, d Document, cu
 	defer z.Close()
 	for _, f := range z.File {
 		name := strings.TrimSuffix(f.Name, "/")
-		if !fs.ValidPath(name) || !strings.HasPrefix(name+"/", "Project2App/") || !f.FileInfo().IsDir() && !f.Mode().IsRegular() {
+		if !fs.ValidPath(name) || !strings.HasPrefix(name+"/", "Runcask/") || !f.FileInfo().IsDir() && !f.Mode().IsRegular() {
 			return errors.New("更新压缩包路径或文件类型无效")
 		}
 	}
@@ -145,7 +145,7 @@ func ApplyMac(ctx context.Context, root, folder string, s Source, d Document, cu
 	if e = exec.CommandContext(ctx, "/usr/bin/ditto", "-x", "-k", pkg, tmp).Run(); e != nil {
 		return errors.New("更新解压失败")
 	}
-	fresh := filepath.Join(tmp, "Project2App")
+	fresh := filepath.Join(tmp, "Runcask")
 	if e = checkMac(ctx, fresh, d.Entry.Version); e != nil {
 		return e
 	}

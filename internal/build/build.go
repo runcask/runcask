@@ -10,7 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"project2app/internal/detect"
+	"runcask/internal/detect"
 	"strings"
 	"time"
 )
@@ -148,7 +148,7 @@ func Run(ctx context.Context, root, out string, o Options) (Report, error) {
 	if e != nil {
 		return rep, e
 	}
-	tmp, e := os.MkdirTemp(filepath.Dir(dst), ".project2app-")
+	tmp, e := os.MkdirTemp(filepath.Dir(dst), ".runcask-")
 	if e != nil {
 		return rep, e
 	}

@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"project2app/internal/build"
+	"runcask/internal/build"
 	"regexp"
 	"runtime"
 	"strconv"

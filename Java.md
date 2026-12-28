@@ -1,4 +1,4 @@
-# Project2App · Java 8 / 17 / 21 / 25
+# Runcask · Java 8 / 17 / 21 / 25
 
 [配置模板、PostgreSQL、Gradle、SQLite、H2、多服务项目及更新发布](PORTABLE.md)
 
@@ -6,7 +6,7 @@
 
 ## 用五步向导生成 EXE
 
-打开 [Project2App.app](Project2App.app)，选择左侧「打包向导」。各步保存后再进入下一步。退出向导会保留已经保存的设置。
+打开 [Runcask.app](Runcask.app)，选择左侧「打包向导」。各步保存后再进入下一步。退出向导会保留已经保存的设置。
 
 1. **选择项目**　继续当前项目，或点「添加新项目」填写名称、版本和源码目录。新项目会分配单独的数据目录。
 2. **检查环境**　确认模块、前端和 Java 版本，修改后点「保存识别设置并重新检查」。有多个候选入口时可选择正确的目录。缺少工具时点「自动配置缺失工具」，核对清单后再确认。
@@ -29,7 +29,7 @@ Gradle 和 JDBC 驱动下载到用户目录。Apple Silicon Mac 缺少 Java 8、
 
 ## 在 Mac 上添加项目
 
-1. 如果旧版工作台正在运行，先停止应用、退出工作台，再从本目录打开 [Project2App.app](Project2App.app)。保留相邻的 bin 和 Windows-C2C 目录。
+1. 如果旧版工作台正在运行，先停止应用、退出工作台，再从本目录打开 [Runcask.app](Runcask.app)。保留相邻的 bin 和 Windows-C2C 目录。
 2. 点「项目管理 → 添加项目」，选择包含 pom.xml、build.gradle、build.gradle.kts 或单个可执行 JAR 或 WAR 的文件夹。初次体验可选 [examples/mini-java](examples/mini-java)。填写名称和版本，其他设置可先留空。首次下载依赖时勾选「允许下载缺失的构建依赖」。
 3. 点「添加并切换」，查看「构建与打包」中的启动模块、首页、接口前缀、脚本顺序及将要携带的组件。有多个入口时，在「源码检查」点选候选目录、模块或 JAR。确认自动填入的路径，再保存设置。
 4. 点「仅构建」，成功后从「应用概览」启动。也可选择「一键构建并导出」，输出到 [local/exports](local/exports)。导出不会复制你在工作台运行期间新增的记录。
@@ -60,7 +60,7 @@ Gradle 和 JDBC 驱动下载到用户目录。Apple Silicon Mac 缺少 Java 8、
 
 支持一个主 HTTP 后端、可选前端和最多八个无状态辅助服务。应用要接受动态端口并仅监听本机。外置容器 WAR、其他外部数据库、Java 预览特性和高于 Java 25 的项目不在本次支持范围。Gradle Wrapper 需要允许下载，离线模式使用本机 Gradle。
 
-这台 Mac 已准备 Java 8、17、21 和 25。Java 25 可单独按需下载，见新手指南。其他 Apple Silicon Mac 可运行 `bash tools/java-runtimes.sh` 下载并校验对应的 Zulu JDK 与 Windows x64 JRE。默认位置是 `~/Library/Application Support/Project2App/runtimes`，可用 P2A_RUNTIMES 覆盖。也可通过 P2A_JAVA8、P2A_JAVA17、P2A_JAVA21、P2A_JAVA25 指定 JDK 主目录。Java 17 沿用已有安装与 Windows-C2C/deps/jre.zip。该脚本不改变系统默认 Java。
+这台 Mac 已准备 Java 8、17、21 和 25。Java 25 可单独按需下载，见新手指南。其他 Apple Silicon Mac 可运行 `bash tools/java-runtimes.sh` 下载并校验对应的 Zulu JDK 与 Windows x64 JRE。默认位置是 `~/Library/Application Support/Runcask/runtimes`，可用 P2A_RUNTIMES 覆盖。也可通过 P2A_JAVA8、P2A_JAVA17、P2A_JAVA21、P2A_JAVA25 指定 JDK 主目录。Java 17 沿用已有安装与 Windows-C2C/deps/jre.zip。该脚本不改变系统默认 Java。
 
 ## 用两份 SQL 初始化数据库
 
@@ -118,13 +118,13 @@ seeds/02.sql
 
 ## 命令行
 
-在 Project2App 目录执行。构建输出及安装包均需使用未占用的名字。新项目使用独立的 p- 加 16 位小写十六进制标识，后续同项目升级保留标识。
+在 Runcask 目录执行。构建输出及安装包均需使用未占用的名字。新项目使用独立的 p- 加 16 位小写十六进制标识，后续同项目升级保留标识。
 
 ```sh
-bin/project2app scan examples/mini-java
-bin/project2app build -out local/my-demo examples/mini-java
-bin/project2app build -reuse local/my-demo -out local/my-demo-next examples/mini-java
-bin/project2app build -out local/my-db -db mysql -database demo_db -sql $'seeds/01.sql\nseeds/02.sql' examples/mini-java
+bin/runcask scan examples/mini-java
+bin/runcask build -out local/my-demo examples/mini-java
+bin/runcask build -reuse local/my-demo -out local/my-demo-next examples/mini-java
+bin/runcask build -out local/my-db -db mysql -database demo_db -sql $'seeds/01.sql\nseeds/02.sql' examples/mini-java
 bin/pack -bundle local/my-demo-next -title MyDemo -id p-636f646578000001 \
   -publisher '示例团队' -welcome '欢迎使用演示应用' -splash '正在启动演示应用' \
   -accent '#165348' -dest local/exports/MyDemo.exe

@@ -6,6 +6,6 @@ import jakarta.ws.rs.Path;
 public class Hello {
     @GET
     public String hello() {
-        return "Project2App | Quarkus | Java " + Runtime.version().feature();
+        return "Runcask | Quarkus | Java " + Runtime.version().feature();
     }
 }

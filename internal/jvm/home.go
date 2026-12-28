@@ -19,7 +19,15 @@ func Cache() string {
 		return p
 	}
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, "Library/Application Support/Project2App/runtimes")
+	primary := filepath.Join(home, "Library/Application Support/Runcask/runtimes")
+	if _, err := os.Stat(primary); err == nil {
+		return primary
+	}
+	legacy := filepath.Join(home, "Library/Application Support/Project2App/runtimes")
+	if _, err := os.Stat(legacy); err == nil {
+		return legacy
+	}
+	return primary
 }
 func Windows(deps string, v int) string {
 	if v == 17 {
@@ -83,7 +91,15 @@ func Portable() string {
 		return p
 	}
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, "Library/Application Support/Project2App/portable")
+	primary := filepath.Join(home, "Library/Application Support/Runcask/portable")
+	if _, err := os.Stat(primary); err == nil {
+		return primary
+	}
+	legacy := filepath.Join(home, "Library/Application Support/Project2App/portable")
+	if _, err := os.Stat(legacy); err == nil {
+		return legacy
+	}
+	return primary
 }
 
 var (

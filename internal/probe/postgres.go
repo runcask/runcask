@@ -7,7 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"project2app/internal/jvm"
+	"runcask/internal/jvm"
 	"runtime"
 	"strconv"
 	"strings"

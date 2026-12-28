@@ -12,9 +12,9 @@ build_program() {
 }
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
-for tool in project2app studio pack; do
+for tool in runcask studio pack; do
   pkg="$tool"
-  if [ "$pkg" = project2app ]; then pkg=builder; fi
+  if [ "$pkg" = runcask ]; then pkg=builder; fi
   for arch in arm64 amd64; do
     GOOS=darwin GOARCH="$arch" build_program "$stage/$arch" "./cmd/$pkg" ""
   done
@@ -30,10 +30,10 @@ GOOS=windows GOARCH=amd64 build_program bin/studio.exe ./cmd/studio "-H=windowsg
 GOOS=windows GOARCH=amd64 build_program bin/setup-stub.exe ./cmd/setup "-H=windowsgui"
 go run ./tools/icon --verify-windows bin/setup-stub.exe
 go run ./tools/icon --verify-windows bin/studio.exe
-app=Project2App.app
+app=Runcask.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp desktop/mac/Info.plist "$app/Contents/Info.plist"
-go run ./tools/icon "$app/Contents/Resources/Project2App.icns"
+go run ./tools/icon "$app/Contents/Resources/Runcask.icns"
 compat=()
 headers=/Library/Developer/CommandLineTools/usr/include/swift
 if grep -qs 'module SwiftBridging' "$headers/module.modulemap" && grep -qs 'module SwiftBridging' "$headers/bridging.modulemap"; then
@@ -43,5 +43,5 @@ for arch in arm64 x86_64; do
 swiftc -target "$arch-apple-macosx13" -module-cache-path "${CLANG_MODULE_CACHE_PATH:-$TMPDIR/p2a-swift}" \
   ${compat[@]+"${compat[@]}"} -O desktop/mac/main.swift -o "$stage/$arch-ui"
 done
-lipo -create "$stage/arm64-ui" "$stage/x86_64-ui" -output "$app/Contents/MacOS/Project2App"
+lipo -create "$stage/arm64-ui" "$stage/x86_64-ui" -output "$app/Contents/MacOS/Runcask"
 codesign --force --sign - "$app"

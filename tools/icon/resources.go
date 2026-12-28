@@ -5,8 +5,8 @@ import (
 	"debug/pe"
 	"encoding/binary"
 	"fmt"
-	"project2app/internal/artwork"
-	"project2app/internal/detect"
+	"runcask/internal/artwork"
+	"runcask/internal/detect"
 )
 
 func verifyResources(path string) {
@@ -48,7 +48,7 @@ func windowsResources(program string) {
 	group := append(append([]byte(nil), ico[:18]...), 1, 0)
 	manifest := []byte(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-<assemblyIdentity version="` + detect.ToolVersion + `.0" processorArchitecture="amd64" name="Project2App.` + program + `" type="win32"/>
+<assemblyIdentity version="` + detect.ToolVersion + `.0" processorArchitecture="amd64" name="Runcask.` + program + `" type="win32"/>
 <dependency><dependentAssembly><assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="amd64" publicKeyToken="6595b64144ccf1df" language="*"/></dependentAssembly></dependency>
 <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="asInvoker" uiAccess="false"/></requestedPrivileges></security></trustInfo>
 <application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings><dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness></windowsSettings></application>

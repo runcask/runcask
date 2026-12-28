@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"project2app/internal/disk"
+	"runcask/internal/disk"
 	"time"
 )
 

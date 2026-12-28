@@ -3,7 +3,7 @@ package probe
 import (
 	"context"
 	"os"
-	"project2app/internal/build"
+	"runcask/internal/build"
 	"testing"
 	"time"
 )

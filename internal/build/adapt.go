@@ -11,8 +11,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"project2app/internal/detect"
-	"project2app/internal/jvm"
+	"runcask/internal/detect"
+	"runcask/internal/jvm"
 	"regexp"
 	"strings"
 	"time"
@@ -266,10 +266,10 @@ func adaptBuild(ctx context.Context, root, tmp string, p detect.Project, o Optio
 				}
 			}
 			if p.Engine() == "http" {
-				if e = os.WriteFile(filepath.Join(back, ".project2app.init.gradle"), gradleInit, 0600); e != nil {
+				if e = os.WriteFile(filepath.Join(back, ".runcask.init.gradle"), gradleInit, 0600); e != nil {
 					return rep, e
 				}
-				args = append(args, "--init-script", ".project2app.init.gradle")
+				args = append(args, "--init-script", ".runcask.init.gradle")
 			}
 			task := "build"
 			switch p.Engine() {

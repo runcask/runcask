@@ -2,7 +2,7 @@ package main
 
 import (
 	"path/filepath"
-	"project2app/internal/detect"
+	"runcask/internal/detect"
 	"testing"
 )
 
@@ -12,7 +12,7 @@ func TestTemplateExchange(t *testing.T) {
 	save := func(raw string) error {
 		return s.dispatch(request{Action: "importTemplate", TemplateJSON: raw, Source: "/tmp", Online: true})
 	}
-	const prefix = `{"Format":"Project2App/template/1","Template":{"Name":"计数器",`
+	const prefix = `{"Format":"Runcask/template/1","Template":{"Name":"计数器",`
 	for _, bad := range []string{`"Source":"/tmp"`, `"Online":true`, `"UpdateKey":"x"`, `"Choices":{"SQL":"../app.sql"}`, `"Choices":{"Backend":"/tmp/path"}`, `"Choices":{"JVM":"12"}`, `"Brand":{"Accent":"oops"}`, `"Full":true}}{}`} {
 		if save(prefix+bad+"}}") == nil {
 			t.Fatal("invalid template accepted", bad)

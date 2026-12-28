@@ -7,9 +7,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"project2app/internal/build"
-	"project2app/internal/detect"
-	"project2app/internal/jvm"
+	"runcask/internal/build"
+	"runcask/internal/detect"
+	"runcask/internal/jvm"
 	"strings"
 	"testing"
 	"time"
@@ -92,7 +92,7 @@ func TestExecutableWarHTTP(t *testing.T) {
 	if _, err = build.Run(t.Context(), root, dst, build.Options{Offline: true}); err != nil {
 		t.Fatal(err)
 	}
-	checkPortableHTTP(t, dst, "Project2App")
+	checkPortableHTTP(t, dst, "Runcask")
 }
 
 func TestGradleLibraryHTTP(t *testing.T) {

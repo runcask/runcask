@@ -1,4 +1,4 @@
-# Project2App
+# Runcask
 
 > **把本地 Java 后端 / 全栈项目，在 macOS 上一键打包成可独立运行、数据留存本机的 Windows x64 单文件 `.exe` 安装包。**
 
@@ -8,11 +8,11 @@
 [![Target](https://img.shields.io/badge/Target-Windows%20x64-0078d4.svg)](#当前状态与适用范围)
 [![License](https://img.shields.io/badge/License-MIT-10695c.svg)](LICENSE)
 
-Project2App 是一个**零外部 Go 依赖（纯 Go 标准库 + 原生 macOS `WKWebView` 壳）**的桌面打包工作台与命令行工具链。它能够自动扫描、编译、审计并封装 Maven / Gradle / 可执行 JAR & WAR 工程，按需内嵌精简运行库（JRE、MySQL 8.4 / PostgreSQL 17 / H2 / SQLite、Garnet 缓存），生成面向接收方 Windows 电脑的自解压图形安装包（`.exe`），启动后在接收方本机运行真实服务并将数据持久化在本地。
+Runcask 是一个**零外部 Go 依赖（纯 Go 标准库 + 原生 macOS `WKWebView` 壳）**的桌面打包工作台与命令行工具链。它能够自动扫描、编译、审计并封装 Maven / Gradle / 可执行 JAR & WAR 工程，按需内嵌精简运行库（JRE、MySQL 8.4 / PostgreSQL 17 / H2 / SQLite、Garnet 缓存），生成面向接收方 Windows 电脑的自解压图形安装包（`.exe`），启动后在接收方本机运行真实服务并将数据持久化在本地。
 
 <p align="center">
-  <img src="docs/screenshots/overview-light.png" alt="Project2App 亮色外观" width="49%">
-  <img src="docs/screenshots/overview-dark.png" alt="Project2App 深色外观" width="49%">
+  <img src="docs/screenshots/overview-light.png" alt="Runcask 亮色外观" width="49%">
+  <img src="docs/screenshots/overview-dark.png" alt="Runcask 深色外观" width="49%">
 </p>
 
 <details>
@@ -47,7 +47,7 @@ Project2App 是一个**零外部 Go 依赖（纯 Go 标准库 + 原生 macOS `WK
 | **Java 版本** | Java 8 / 17 / 21 / 25（按工程要求向上匹配，支持按需下载便携 JDK / JRE） |
 | **构建方式** | Maven、Gradle（含 Wrapper / Gradle 8.14.3 / Gradle 9.2.1）、可执行 JAR / WAR |
 | **后端框架** | Spring Boot、Quarkus（uber-jar）、Micronaut（shadowJar）、通用 Java HTTP 服务 |
-| **多服务编排** | 1 个主服务 + 最多 8 个无状态辅助 HTTP 服务（`project2app.json` 声明路由前缀、健康检查与依赖顺序） |
+| **多服务编排** | 1 个主服务 + 最多 8 个无状态辅助 HTTP 服务（`runcask.json` 声明路由前缀、健康检查与依赖顺序） |
 | **数据库** | 独立 MySQL 8.4、独立 PostgreSQL 17、嵌入式 H2、嵌入式 SQLite、无数据库 |
 | **前端打包** | npm / pnpm / Yarn（Vue / Vite / Angular 及纯静态页面目录） |
 | **缓存（可选）** | macOS 预览使用本机 Redis；Windows 安装包内置 Microsoft Garnet（Redis 协议兼容） |
@@ -83,18 +83,18 @@ GOOS=windows GOARCH=amd64 go vet ./...
 go test -count=1 ./...
 go test -race -count=1 ./cmd/studio ./internal/build ./internal/detect ./internal/probe ./internal/update ./internal/disk ./internal/audit ./internal/jvm ./internal/release
 
-# 编译 macOS 通用二进制、Project2App.app 与 Windows x64 启动器/安装器
+# 编译 macOS 通用二进制、Runcask.app 与 Windows x64 启动器/安装器
 bash tools/build-desktop.sh
 ```
 
-构建完成后，双击根目录的 `Project2App.app`（或运行 `./Project2App.command`）即可启动本机工作台。
+构建完成后，双击根目录的 `Runcask.app`（或运行 `./Runcask.command`）即可启动本机工作台。
 
 ### 2. 试用内置示例工程
 
 仓库 [examples/](examples) 目录自带 6 个可直接构建的示例工程：
 
 - [examples/gradle-shop](examples/gradle-shop)：带持久化计数器的 Gradle + Java HTTP 示例（支持 H2 / SQLite / PostgreSQL 17）
-- [examples/service-group](examples/service-group)：三服务联动示例（`portal -> stock -> prices`，使用 `project2app.json`）
+- [examples/service-group](examples/service-group)：三服务联动示例（`portal -> stock -> prices`，使用 `runcask.json`）
 - [examples/mini-java](examples/mini-java)：Spring Boot 最小示例
 - [examples/http8](examples/http8)：Java 8 普通 HTTP 示例
 - [examples/micronaut17](examples/micronaut17)：Micronaut + Java 17 示例
@@ -107,7 +107,7 @@ bash tools/portable.sh gradle
 bash tools/portable.sh sqlite
 mkdir -p local/exports
 
-bin/project2app build -offline -db sqlite -sql seeds/visits.sql -out local/counter examples/gradle-shop
+bin/runcask build -offline -db sqlite -sql seeds/visits.sql -out local/counter examples/gradle-shop
 bin/pack -bundle local/counter -id p-677261646c653137 -title 本地计数器 -version 1.0.0 -dest local/exports/Counter.exe
 ```
 
@@ -115,10 +115,10 @@ bin/pack -bundle local/counter -id p-677261646c653137 -title 本地计数器 -ve
 
 ```bash
 # 本地临时签名分发包（需先按 tools/runtimes.json 准备好 Windows-C2C/deps/ 离线组件）
-python3 -B tools/mac-release.py --local local/exports/Project2App-1.5.4-Mac.zip
+python3 -B tools/mac-release.py --local local/exports/Runcask-1.5.4-Mac.zip
 
 # 使用 WebKit 自动走完向导、SQL 预览、打包、校验与服务启停验证
-python3 -B tools/ui-smoke.py local/exports/Project2App-1.5.4-Mac.zip
+python3 -B tools/ui-smoke.py local/exports/Runcask-1.5.4-Mac.zip
 ```
 
 ---
@@ -126,9 +126,9 @@ python3 -B tools/ui-smoke.py local/exports/Project2App-1.5.4-Mac.zip
 ## 目录结构
 
 ```text
-Project2App/
+Runcask/
 ├── cmd/
-│   ├── builder/       # project2app CLI（scan / build / verify / report）
+│   ├── builder/       # runcask CLI（scan / build / verify / report）
 │   ├── pack/          # pack CLI（打包 Windows .exe / 生成 Ed25519 更新清单）
 │   ├── setup/         # Windows 自解压图形安装器（setup-stub.exe）
 │   ├── studio/        # 本机桌面工作台服务端与内嵌 Web UI（studio / studio.exe）
@@ -171,4 +171,4 @@ Project2App/
 
 ## License
 
-Project2App 源码采用 [MIT License](LICENSE) 开源。按需下载或随安装包分发的第三方运行库（如 Eclipse Temurin、MySQL 8.4、PostgreSQL 17、Microsoft Garnet 等）各自适用其上游协议，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+Runcask 源码采用 [MIT License](LICENSE) 开源。按需下载或随安装包分发的第三方运行库（如 Eclipse Temurin、MySQL 8.4、PostgreSQL 17、Microsoft Garnet 等）各自适用其上游协议，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

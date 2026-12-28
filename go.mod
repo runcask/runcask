@@ -1,3 +1,3 @@
-module project2app
+module runcask
 
 go 1.25.0

@@ -99,7 +99,7 @@ $('templateName').onkeydown=e=>{
 on('showTemplate',async()=>{
  const {Name,Choices,Brand,Full,Central}=chosenTemplate()
  const field=$('templateJSON')
- const value=JSON.stringify({Format:'Project2App/template/1',Template:{Name,Choices,Brand,Full,Central}},null,2)
+ const value=JSON.stringify({Format:'Runcask/template/1',Template:{Name,Choices,Brand,Full,Central}},null,2)
  if(field.value.trim()&&field.value!==value&&!await ask('替换文本框内容？','原有文字会被所选模板的内容替换。'))return
  field.value=value;field.focus()
 })
@@ -358,7 +358,7 @@ function render(x){
  current=x
  const changed=before?.Book.Active!==x.Book.Active
  document.body.classList.toggle('maker',maker&&!!p)
- document.title=x.Welcome?'Project2App · 本机工作台':x.Title+' · Project2App'
+ document.title=x.Welcome?'Runcask · 本机工作台':x.Title+' · Runcask'
  const fresh=maker&&x.Welcome&&!!p
  document.body.classList.toggle('welcome',fresh)
  document.body.classList.toggle('installed',!maker)

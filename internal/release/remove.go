@@ -7,7 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"project2app/internal/probe"
+	"runcask/internal/probe"
 )
 
 const receipt = ".program.sha256"

@@ -38,7 +38,7 @@ func TestServiceRouteConflictWithExtraRoutes(t *testing.T) {
 		t.Fatal("service subroute overlapping extra proxy route accepted")
 	}
 	root := projectFixture(t, map[string]string{
-		"project2app.json": `{"main":"portal","services":[{"name":"files","dir":"files","route":"/files"}]}`,
+		"runcask.json":        `{"main":"portal","services":[{"name":"files","dir":"files","route":"/files"}]}`,
 		"portal/build.gradle": "plugins { id 'application' }",
 		"files/build.gradle":  "plugins { id 'application' }",
 	})
