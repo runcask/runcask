@@ -138,7 +138,9 @@ func PublishWithSigning(ctx context.Context, bin, bundle, deps, dest string, pro
 	if e != nil {
 		return e
 	}
-	if e = json.NewEncoder(meta).Encode(product); e != nil {
+	metaProduct := product
+	metaProduct.Format = PackageFormatCurrent
+	if e = json.NewEncoder(meta).Encode(metaProduct); e != nil {
 		return e
 	}
 	asset, e := w.Create("product.ico")
@@ -170,7 +172,7 @@ func PublishWithSigning(ctx context.Context, bin, bundle, deps, dest string, pro
 		}
 		launcher = target
 	}
-	if e = add(launcher, "Runcask.exe"); e != nil {
+	if e = add(launcher, LauncherCurrent); e != nil {
 		return e
 	}
 	jre := jvm.Windows(deps, project.JVM())
@@ -293,12 +295,20 @@ func expandContext(ctx context.Context, src, out string) error {
 	if e = disk.CheckArchive(out, "解开安装包", z.File, nil); e != nil {
 		return e
 	}
+	launcherName := ""
 	for _, f := range z.File {
 		if e := ctx.Err(); e != nil {
 			return e
 		}
-		if !(strings.HasPrefix(f.Name, "app/") || strings.HasPrefix(f.Name, "deps/") || f.Name == "Runcask.exe" || f.Name == "product.json" || f.Name == "product.ico") {
+		isLauncher := f.Name == LauncherCurrent || f.Name == LauncherLegacy
+		if !(strings.HasPrefix(f.Name, "app/") || strings.HasPrefix(f.Name, "deps/") || isLauncher || f.Name == "product.json" || f.Name == "product.ico") {
 			return errors.New("未知文件")
+		}
+		if isLauncher {
+			if launcherName != "" {
+				return errors.New("安装包包含多个启动器")
+			}
+			launcherName = f.Name
 		}
 		n, e := filepath.Localize(f.Name)
 		if e != nil || !filepath.IsLocal(n) {
@@ -327,10 +337,17 @@ func expandContext(ctx context.Context, src, out string) error {
 			return err
 		}
 	}
-	if _, e = InstalledProduct(out); e != nil {
+	if launcherName == "" {
+		return errors.New("安装包缺少启动器")
+	}
+	prod, e := InstalledProduct(out)
+	if e != nil {
 		return e
 	}
-	if e = checkLauncher(filepath.Join(out, "Runcask.exe")); e != nil {
+	if prod.Format == PackageFormatCurrent && launcherName != LauncherCurrent || prod.Format == PackageFormatLegacy && launcherName != LauncherLegacy {
+		return errors.New("安装包格式版本与启动器不匹配")
+	}
+	if e = checkLauncher(filepath.Join(out, launcherName)); e != nil {
 		return e
 	}
 	if e = probe.ValidateContext(ctx, filepath.Join(out, "app")); e != nil {

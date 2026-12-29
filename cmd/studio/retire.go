@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,7 +14,6 @@ import (
 	"runcask/internal/release"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -43,6 +43,8 @@ type retireSnapshot struct {
 	ID         string
 	Project    string
 	Stamp      string
+	PubState   string
+	PubErr     string
 	Candidates []retireTarget
 }
 
@@ -50,6 +52,11 @@ type retireConfirm struct {
 	Targets    []retireTarget
 	Skipped    []retireTarget
 	Unverified bool
+	PubState   string
+}
+
+func isExportTarget(kind string) bool {
+	return kind == "tracked_export" || kind == "orphan_export"
 }
 
 func (t retireTarget) key() string { return t.Kind + ":" + t.Name }
@@ -66,12 +73,16 @@ func (t retireTarget) sameSnapshot(other retireTarget) bool {
 		t.Missing == other.Missing
 }
 
-func newRetireSnapshot(project, stamp string, candidates []retireTarget) *retireSnapshot {
+func newRetireSnapshot(project, stamp string, pub publicationStatus, candidates []retireTarget) *retireSnapshot {
 	if len(candidates) == 0 {
 		return nil
 	}
 	h := sha256.New()
-	h.Write([]byte(project + "\x00" + stamp + "\x00"))
+	pubErr := ""
+	if pub.Err != nil {
+		pubErr = pub.Err.Error()
+	}
+	h.Write([]byte(project + "\x00" + stamp + "\x00" + pub.State + "\x00" + pubErr + "\x00"))
 	for _, c := range candidates {
 		fmt.Fprintf(h, "%s\x00%s\x00%d\x00%s\x00%s\x00%s\x00%t\x00%s\x00%t\n",
 			c.Kind, c.Name, c.Bytes, c.Digest, c.Checksum, c.SideDigest, c.Report, c.ReportDigest, c.Missing)
@@ -80,6 +91,8 @@ func newRetireSnapshot(project, stamp string, candidates []retireTarget) *retire
 		ID:         hex.EncodeToString(h.Sum(nil))[:32],
 		Project:    project,
 		Stamp:      stamp,
+		PubState:   pub.State,
+		PubErr:     pubErr,
 		Candidates: slices.Clone(candidates),
 	}
 }
@@ -90,8 +103,10 @@ func confirmFromSnapshot(snap *retireSnapshot, includeUnverified bool) (retireCo
 	}
 	var confirm retireConfirm
 	confirm.Unverified = includeUnverified
+	confirm.PubState = snap.PubState
 	unverifiedCount := 0
 	invalidCount := 0
+	hasExport := false
 	for _, c := range snap.Candidates {
 		if (c.Kind == "orphan_export" || c.Kind == "orphan_build") && (c.Checksum == "mismatch" || c.Checksum == "invalid") {
 			invalidCount++
@@ -102,12 +117,19 @@ func confirmFromSnapshot(snap *retireSnapshot, includeUnverified bool) (retireCo
 			unverifiedCount++
 			if includeUnverified {
 				confirm.Targets = append(confirm.Targets, c)
+				hasExport = true
 			} else {
 				confirm.Skipped = append(confirm.Skipped, c)
 			}
 			continue
 		}
+		if isExportTarget(c.Kind) {
+			hasExport = true
+		}
 		confirm.Targets = append(confirm.Targets, c)
+	}
+	if snap.PubErr != "" && hasExport {
+		return retireConfirm{}, errors.New(snap.PubErr)
 	}
 	if len(confirm.Targets) == 0 {
 		if unverifiedCount > 0 && !includeUnverified {
@@ -153,7 +175,7 @@ func (s *studio) applyRetireSnapshotLocked(orphans []orphan, candidates []retire
 	if p := s.v.Book.current(); p != nil {
 		projectID = p.ID
 	}
-	s.retireSnap = newRetireSnapshot(projectID, s.catalogStamp, candidates)
+	s.retireSnap = newRetireSnapshot(projectID, s.catalogStamp, s.pubStatus, candidates)
 	if s.retireSnap != nil {
 		s.v.RetireSnapshot = s.retireSnap.ID
 	} else {
@@ -163,17 +185,17 @@ func (s *studio) applyRetireSnapshotLocked(orphans []orphan, candidates []retire
 }
 
 func (s *studio) scanOrphans() []orphan {
-	orphans, candidates := buildRetireSnapshot(context.Background(), s.output, s.v.Book, s.v.Publication)
-	sig := outputSignature(s.output, s.v.Book, s.v.Publication, s.catalogStamp)
+	orphans, candidates := buildRetireSnapshotStatus(context.Background(), s.output, s.v.Book, s.pubStatus)
+	sig := outputSignatureFor(s.home, s.output, s.v.Book, s.pubStatus, s.catalogStamp)
 	s.applyRetireSnapshotLocked(orphans, candidates, sig)
 	return orphans
 }
 
 func findOrphans(output string, book catalog, pub *publication) []orphan {
-	return findOrphansContext(context.Background(), output, book, pub)
+	return findOrphansContext(context.Background(), output, book, pubStatusFromPub(pub))
 }
 
-func findOrphansContext(ctx context.Context, output string, book catalog, pub *publication) []orphan {
+func findOrphansContext(ctx context.Context, output string, book catalog, pub publicationStatus) []orphan {
 	p := book.current()
 	if p == nil || output == "" {
 		return nil
@@ -188,8 +210,11 @@ func findOrphansContext(ctx context.Context, output string, book catalog, pub *p
 			trackedExports[item.Name] = true
 		}
 	}
-	if pub != nil && pub.File != "" {
-		trackedExports[pub.File] = true
+	if pub.Pub != nil && pub.Pub.File != "" {
+		trackedExports[pub.Pub.File] = true
+	}
+	for name := range pub.Protected {
+		trackedExports[name] = true
 	}
 	trackedRevs := map[string]bool{}
 	if p.Build != "" {
@@ -230,7 +255,7 @@ func findOrphansContext(ctx context.Context, output string, book catalog, pub *p
 			}
 			continue
 		}
-		if st.Mode().IsRegular() && strings.EqualFold(filepath.Ext(name), ".exe") && !trackedExports[name] {
+		if st.Mode().IsRegular() && strings.EqualFold(filepath.Ext(name), ".exe") && !trackedExports[name] && !pub.protects(output, name) {
 			if prod, err := release.PackageProduct(full); err == nil && prod.ID == p.ID {
 				item := orphan{Name: name, Kind: "export", Bytes: st.Size()}
 				sum, err := release.HashContext(ctx, full)
@@ -270,17 +295,17 @@ func findOrphansContext(ctx context.Context, output string, book catalog, pub *p
 }
 
 func buildRetireSnapshot(ctx context.Context, output string, book catalog, pub *publication) ([]orphan, []retireTarget) {
+	return buildRetireSnapshotStatus(ctx, output, book, pubStatusFromPub(pub))
+}
+
+func buildRetireSnapshotStatus(ctx context.Context, output string, book catalog, pub publicationStatus) ([]orphan, []retireTarget) {
 	p := book.current()
 	if p == nil {
 		return nil, nil
 	}
-	published := ""
-	if pub != nil {
-		published = pub.File
-	}
 	var targets []retireTarget
 	for n, v := range p.Exports {
-		if n < 3 || v.Name == published {
+		if n < 3 || pub.protects(output, v.Name) {
 			continue
 		}
 		t := retireTarget{Name: v.Name, Kind: "tracked_export", Bytes: v.Bytes, Digest: v.Digest}
@@ -337,16 +362,30 @@ func buildRetireSnapshot(ctx context.Context, output string, book catalog, pub *
 }
 
 // outputSignature computes a lightweight metadata fingerprint of the output directory
-// so polling requests only re-hash orphans when directory entries or metadata change.
+// (including all files inside project build directories and publisher key metadata)
+// so polling requests re-verify builds, orphans, and manifests whenever anything changes.
 func outputSignature(output string, book catalog, pub *publication, stamp string) string {
+	return outputSignatureFor("", output, book, pubStatusFromPub(pub), stamp)
+}
+
+func outputSignatureFor(home, output string, book catalog, pub publicationStatus, stamp string) string {
 	p := book.current()
 	if p == nil || output == "" {
 		return ""
 	}
 	h := sha256.New()
-	h.Write([]byte(p.ID + "\x00" + stamp + "\x00" + p.Build + "\x00"))
-	if pub != nil {
-		h.Write([]byte(pub.File + "\x00"))
+	h.Write([]byte(p.ID + "\x00" + stamp + "\x00" + p.Build + "\x00" + pub.State + "\x00"))
+	if pub.Pub != nil {
+		h.Write([]byte(pub.Pub.File + "\x00"))
+	}
+	if home != "" {
+		key := filepath.Join(home, "studio", "publisher-keys", p.ID+".key")
+		if kst, err := os.Lstat(key); err == nil {
+			h.Write([]byte("key:"))
+			writeStatMeta(h, kst)
+		} else {
+			h.Write([]byte("key:absent\n"))
+		}
 	}
 	entries, err := os.ReadDir(output)
 	if err != nil {
@@ -367,20 +406,29 @@ func outputSignature(output string, book catalog, pub *publication, stamp string
 		}
 		h.Write([]byte(name))
 		h.Write([]byte{0})
-		h.Write([]byte(strconv.FormatInt(st.Size(), 10)))
-		h.Write([]byte{0})
-		h.Write([]byte(strconv.FormatInt(st.ModTime().UnixNano(), 10)))
-		h.Write([]byte{0})
-		h.Write([]byte(st.Mode().String()))
-		h.Write([]byte{'\n'})
+		writeStatMeta(h, st)
 		if st.IsDir() && strings.HasPrefix(name, prefix) {
-			if mst, err := os.Lstat(filepath.Join(full, "manifest.json")); err == nil {
-				h.Write([]byte("m:"))
-				h.Write([]byte(strconv.FormatInt(mst.Size(), 10)))
-				h.Write([]byte{0})
-				h.Write([]byte(strconv.FormatInt(mst.ModTime().UnixNano(), 10)))
-				h.Write([]byte{'\n'})
-			}
+			_ = filepath.WalkDir(full, func(path string, d fs.DirEntry, walkErr error) error {
+				if walkErr != nil {
+					h.Write([]byte("berr:" + path + ":" + walkErr.Error() + "\n"))
+					return nil
+				}
+				if path == full {
+					return nil
+				}
+				rel, err := filepath.Rel(full, path)
+				if err != nil {
+					return nil
+				}
+				info, err := os.Lstat(path)
+				if err != nil {
+					h.Write([]byte("bmiss:" + rel + "\n"))
+					return nil
+				}
+				h.Write([]byte("b:" + filepath.ToSlash(rel) + "\x00"))
+				writeStatMeta(h, info)
+				return nil
+			})
 		}
 	}
 	return hex.EncodeToString(h.Sum(nil))
@@ -389,12 +437,7 @@ func outputSignature(output string, book catalog, pub *publication, stamp string
 func (s *studio) retire(ctx context.Context, confirm retireConfirm) error {
 	s.Lock()
 	book := s.v.Book.copy()
-	pub := s.v.Publication
 	stamp := s.catalogStamp
-	published := ""
-	if pub != nil {
-		published = pub.File
-	}
 	s.Unlock()
 	p := book.current()
 	if p == nil {
@@ -405,10 +448,14 @@ func (s *studio) retire(ctx context.Context, confirm retireConfirm) error {
 	}
 	targetMap := make(map[string]retireTarget, len(confirm.Targets))
 	confirmedMap := make(map[string]retireTarget, len(confirm.Targets)+len(confirm.Skipped))
+	hasExportTargets := false
 	for _, t := range confirm.Targets {
 		k := t.key()
 		if t.Name == "" || t.Kind == "" || confirmedMap[k].Name != "" {
 			return errors.New("待清理文件列表格式异常，请重新核对")
+		}
+		if isExportTarget(t.Kind) {
+			hasExportTargets = true
 		}
 		if t.Kind == "orphan_export" || t.Kind == "orphan_build" {
 			if t.Checksum == "mismatch" || t.Checksum == "invalid" {
@@ -438,18 +485,34 @@ func (s *studio) retire(ctx context.Context, confirm retireConfirm) error {
 	if st, e := os.Lstat(s.output); !os.IsNotExist(e) && (e != nil || !st.IsDir()) {
 		return errors.New("请检查输出目录")
 	}
-	// Always perform a fresh, uncached disk scan and full verification before moving anything.
-	liveOrphans, liveCandidates := buildRetireSnapshot(ctx, s.output, book, pub)
+	// Always re-read and verify on-disk publication manifests before scanning or moving anything.
+	livePub := inspectPublication(s.home, s.output, p.ID)
+	liveOrphans, liveCandidates := buildRetireSnapshotStatus(ctx, s.output, book, livePub)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	syncChanged := func() {
-		sig := outputSignature(s.output, book, pub, stamp)
+		sig := outputSignatureFor(s.home, s.output, book, livePub, stamp)
 		s.Lock()
 		if s.catalogStamp == stamp && s.v.Book.Active == book.Active {
+			s.applyPublicationLocked(livePub)
 			s.applyRetireSnapshotLocked(liveOrphans, liveCandidates, sig)
 		}
 		s.Unlock()
+	}
+	if livePub.Err != nil && hasExportTargets {
+		syncChanged()
+		return livePub.Err
+	}
+	if confirm.PubState != "" && livePub.State != confirm.PubState {
+		syncChanged()
+		return errors.New("更新清单已发生变化，已中止清理。请重新核对列表后再确认")
+	}
+	for _, t := range confirm.Targets {
+		if isExportTarget(t.Kind) && livePub.protects(s.output, t.Name) {
+			syncChanged()
+			return fmt.Errorf("安装包 %s 正在被更新清单引用，已中止清理。请重新核对列表后再确认", t.Name)
+		}
 	}
 	liveMap := make(map[string]retireTarget, len(liveCandidates))
 	for _, c := range liveCandidates {
@@ -476,7 +539,7 @@ func (s *studio) retire(ctx context.Context, confirm retireConfirm) error {
 
 	exports := slices.Clone(p.Exports[:0])
 	for n, v := range p.Exports {
-		if n < 3 || v.Name == published {
+		if n < 3 || livePub.protects(s.output, v.Name) {
 			exports = append(exports, v)
 			continue
 		}
@@ -600,6 +663,20 @@ func (s *studio) retire(ctx context.Context, confirm retireConfirm) error {
 		return e
 	}
 	verifyStaged := func(dst string) error {
+		if len(verifyExports) > 0 {
+			afterPub := inspectPublication(s.home, s.output, p.ID)
+			if afterPub.Err != nil {
+				return afterPub.Err
+			}
+			if afterPub.State != livePub.State {
+				return errors.New("更新清单在移动瞬间发生变化，已中止并复原")
+			}
+			for name := range verifyExports {
+				if afterPub.protects(dst, name) || afterPub.protects(s.output, name) {
+					return fmt.Errorf("安装包 %s 在移动瞬间被更新清单引用，已中止并复原", name)
+				}
+			}
+		}
 		for name, wantDigest := range verifyExports {
 			staged := filepath.Join(dst, name)
 			st, err := os.Lstat(staged)
@@ -657,6 +734,7 @@ func (s *studio) retire(ctx context.Context, confirm retireConfirm) error {
 		}
 		s.v.Book = book
 		s.v.ExportChecks = nil
+		s.loadPublication()
 		s.v.Orphans = s.scanOrphans()
 		msg := fmt.Sprintf("已移入废纸篓 %d 个文件或目录，移除 %d 条已缺失记录。", len(files), missing)
 		if len(skippedInvalid) > 0 {

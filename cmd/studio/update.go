@@ -91,7 +91,18 @@ func (s *studio) initUpdates() {
 	}
 	v.Status = "尚未订阅更新"
 	var src update.Source
-	if !readUpdate(u.dir, "source.json", &src) || src.Validate() != nil {
+	sourcePath := filepath.Join(u.dir, "source.json")
+	if _, err := os.Lstat(sourcePath); os.IsNotExist(err) && s.v.Mode == "builder" {
+		if inherited, ok := inheritMacUpdateSource(filepath.Dir(u.dir), filepath.Base(u.dir)); ok {
+			if writeUpdate(u.dir, "source.json", inherited) == nil {
+				src = inherited
+			}
+		}
+	}
+	if src.Feed == "" && (!readUpdate(u.dir, "source.json", &src) || src.Validate() != nil) {
+		return
+	}
+	if src.Validate() != nil {
 		return
 	}
 	v.Source = src
@@ -103,6 +114,36 @@ func (s *studio) initUpdates() {
 	if src.Auto {
 		s.beginCheck()
 	}
+}
+
+// inheritMacUpdateSource carries over an unambiguous prior Mac distribution update
+// subscription when the user unpacks a new Runcask distribution in a different directory.
+func inheritMacUpdateSource(updatesRoot, currentName string) (update.Source, bool) {
+	entries, err := os.ReadDir(updatesRoot)
+	if err != nil {
+		return update.Source{}, false
+	}
+	var chosen update.Source
+	found := false
+	for _, entry := range entries {
+		name := entry.Name()
+		if !entry.IsDir() || name == currentName || !strings.HasPrefix(name, "mac-") {
+			continue
+		}
+		var cand update.Source
+		if !readUpdate(filepath.Join(updatesRoot, name), "source.json", &cand) || cand.Feed == "" || cand.Validate() != nil {
+			continue
+		}
+		if !found {
+			chosen, found = cand, true
+			continue
+		}
+		// Only inherit automatically when all existing Mac subscriptions agree on feed & key.
+		if chosen.Feed != cand.Feed || chosen.Key != cand.Key {
+			return update.Source{}, false
+		}
+	}
+	return chosen, found
 }
 func (s *studio) updateAction(in request) error {
 	v := &s.v.Updates

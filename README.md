@@ -1,8 +1,14 @@
-# Runcask
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/wordmark-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/brand/wordmark.svg">
+    <img src="docs/brand/wordmark.svg" alt="Runcask" height="56">
+  </picture>
+</p>
 
 > **把本地 Java 后端 / 全栈项目，在 macOS 上一键打包成可独立运行、数据留存本机的 Windows x64 单文件 `.exe` 安装包。**
 
-[![Version](https://img.shields.io/badge/version-1.5.4-18181b.svg)](#当前状态与适用范围)
+[![Version](https://img.shields.io/badge/version-1.5.5-18181b.svg)](#当前状态与适用范围)
 [![Go](https://img.shields.io/badge/Go-1.25%2B%20stdlib%20only-00add8.svg)](#从源码构建)
 [![Platform](https://img.shields.io/badge/Builder-macOS%2013%2B-333333.svg)](#当前状态与适用范围)
 [![Target](https://img.shields.io/badge/Target-Windows%20x64-0078d4.svg)](#当前状态与适用范围)
@@ -56,7 +62,8 @@ Runcask 是一个**零外部 Go 依赖（纯 Go 标准库 + 原生 macOS `WKWebV
 
 ## 当前状态与适用范围
 
-- **版本**：`v1.5.4`
+- **版本**：`v1.5.5`
+- **从旧版 Project2App 迁移**：已安装改名前 `Project2App` 的用户请完成一次性手动过渡——Windows 直接运行新版 Runcask `.exe` 安装包自动备份并迁移旧数据至 `%LOCALAPPDATA%\Runcask\<项目ID>`；macOS 解压 `Runcask-1.5.5-Mac.zip` 打开 `Runcask.app` 自动沿用原有数据与运行库。`Runcask 1.5.4+` 客户端支持直接在线自动更新至 `v1.5.5` 及后续版本。
 - **构建端（macOS）**：已在 **Apple Silicon macOS** 完成端到端构建、试导入、WebKit 工作台全流程、并发竞争检测与分发包验证。工具同时编译 Apple Silicon 与 Intel 双架构通用二进制，Intel 硬件完整启动尚待实机验证。
 - **接收端（Windows x64）**：`studio.exe` 与 `setup-stub.exe` 已完成交叉编译、PE 资源核验与试解压校验，**尚待在真实 Windows 10/11 电脑上完成实机验收**（验收步骤见 [docs/WINDOWS_QA.md](docs/WINDOWS_QA.md)）。
 - **系统签名说明**：默认构建使用本地签名（未提交 Apple 公证 / 未做 Windows 代码签名），换机首次运行可能触发 Gatekeeper 或 Windows SmartScreen 提示；正式分发可通过环境变量配置代码签名与公证参数（详见 [PORTABLE.md](PORTABLE.md#发布前检查)）。
@@ -100,13 +107,19 @@ bash tools/build-desktop.sh
 - [examples/micronaut17](examples/micronaut17)：Micronaut + Java 17 示例
 - [examples/quarkus21](examples/quarkus21)：Quarkus + Java 21 示例
 
-命令行快速构建示例：
+命令行快速构建示例（全新克隆环境可直接执行）：
 
 ```bash
+# 1. 准备示例所需的便携构建工具与 Windows JRE 17 离线运行库（均校验 SHA-256）
 bash tools/portable.sh gradle
 bash tools/portable.sh sqlite
-mkdir -p local/exports
+bash tools/windows-deps.sh jre.zip
 
+# 2. 构建前检查环境与离线运行库是否齐备
+bin/runcask doctor -db sqlite -sql seeds/visits.sql examples/gradle-shop
+
+# 3. 构建并打包单文件 Windows x64 安装包
+mkdir -p local/exports
 bin/runcask build -offline -db sqlite -sql seeds/visits.sql -out local/counter examples/gradle-shop
 bin/pack -bundle local/counter -id p-677261646c653137 -title 本地计数器 -version 1.0.0 -dest local/exports/Counter.exe
 ```
@@ -114,11 +127,15 @@ bin/pack -bundle local/counter -id p-677261646c653137 -title 本地计数器 -ve
 ### 3. 生成独立 Mac 分发包与端到端烟雾测试
 
 ```bash
-# 本地临时签名分发包（需先按 tools/runtimes.json 准备好 Windows-C2C/deps/ 离线组件）
-python3 -B tools/mac-release.py --local local/exports/Runcask-1.5.4-Mac.zip
+# 准备全部 4 项 Windows 离线运行库（JRE 17 / MySQL 8.4 / .NET / Garnet）
+bash tools/windows-deps.sh all
+bin/runcask doctor -full
+
+# 本地临时签名分发包
+python3 -B tools/mac-release.py --local local/exports/Runcask-1.5.5-Mac.zip
 
 # 使用 WebKit 自动走完向导、SQL 预览、打包、校验与服务启停验证
-python3 -B tools/ui-smoke.py local/exports/Runcask-1.5.4-Mac.zip
+python3 -B tools/ui-smoke.py local/exports/Runcask-1.5.5-Mac.zip
 ```
 
 ---

@@ -30,11 +30,17 @@ func Cache() string {
 	return primary
 }
 func Windows(deps string, v int) string {
-	if v == 17 {
-		return filepath.Join(deps, "jre.zip")
+	n := "jre.zip"
+	if v != 17 {
+		n = fmt.Sprintf("jre%d.zip", v)
 	}
-	n := fmt.Sprintf("jre%d.zip", v)
 	if _, err := os.Stat(filepath.Join(deps, n)); err == nil {
+		return filepath.Join(deps, n)
+	}
+	if _, err := os.Stat(filepath.Join(Cache(), n)); err == nil {
+		return filepath.Join(Cache(), n)
+	}
+	if v == 17 {
 		return filepath.Join(deps, n)
 	}
 	return filepath.Join(Cache(), n)

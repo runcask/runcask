@@ -89,3 +89,58 @@ func TestAutoChannel(t *testing.T) {
 		t.Fatal("unsubscribe")
 	}
 }
+
+func TestMacDistributionInheritsUpdateSourceAndRespectsDisable(t *testing.T) {
+	home := t.TempDir()
+	oldBase := filepath.Join(t.TempDir(), "Project2App")
+	newBase := filepath.Join(t.TempDir(), "Runcask")
+	for _, b := range []string{oldBase, newBase} {
+		if err := os.MkdirAll(b, 0700); err != nil {
+			t.Fatal(err)
+		}
+		for _, n := range []string{"distribution.json", "distribution.version"} {
+			if err := os.WriteFile(filepath.Join(b, n), []byte("test"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	feed := filepath.Join(t.TempDir(), "feed.json")
+	if err := os.WriteFile(feed, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	oldStudio := &studio{home: home, base: oldBase, ctx: ctx}
+	oldStudio.v.Mode = "builder"
+	oldStudio.initUpdates()
+	if err := oldStudio.dispatch(request{Action: "saveUpdates", UpdateFeed: feed, UpdateKey: base64.StdEncoding.EncodeToString(pub), AutoUpdate: false}); err != nil {
+		t.Fatal(err)
+	}
+	oldStudio.updates.wg.Wait()
+
+	// Unpacking Runcask in a new directory must automatically inherit the unambiguous subscription!
+	newStudio := &studio{home: home, base: newBase, ctx: ctx}
+	newStudio.v.Mode = "builder"
+	newStudio.initUpdates()
+	newStudio.updates.wg.Wait()
+	if newStudio.v.Updates.Source.Feed != feed || newStudio.v.Updates.Source.Key != base64.StdEncoding.EncodeToString(pub) {
+		t.Fatalf("new Mac distribution did not inherit update source: %+v", newStudio.v.Updates.Source)
+	}
+
+	// Explicitly disabling updates in the new directory must NOT re-inherit on next startup!
+	if err := newStudio.do("disableUpdates", ""); err != nil {
+		t.Fatal(err)
+	}
+	restarted := &studio{home: home, base: newBase, ctx: ctx}
+	restarted.v.Mode = "builder"
+	restarted.initUpdates()
+	restarted.updates.wg.Wait()
+	if restarted.v.Updates.Source.Feed != "" {
+		t.Fatalf("re-inherited update source after explicit disable: %+v", restarted.v.Updates.Source)
+	}
+}

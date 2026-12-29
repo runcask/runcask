@@ -278,3 +278,71 @@ func TestSQLDialectSpecificLexing(t *testing.T) {
 		t.Fatalf("expected clean IF NOT EXISTS rewrite for no-space backtick schema, got %v %+v", err, rewritten)
 	}
 }
+
+func TestUnconditionalDeleteDetection(t *testing.T) {
+	cases := []struct {
+		name        string
+		db          string
+		sql         string
+		destructive bool
+	}{
+		{"mysql_unconditional_delete", "mysql", "DELETE FROM visits;\n", true},
+		{"sqlite_unconditional_delete", "sqlite", "DELETE FROM visits;\n", true},
+		{"pg_unconditional_delete", "postgresql", "DELETE FROM ONLY public.visits RETURNING id;\n", true},
+		{"h2_unconditional_delete", "h2", "DELETE FROM \"visits\";\n", true},
+		{"mysql_modifiers_unconditional", "mysql", "DELETE LOW_PRIORITY QUICK IGNORE FROM shop.visits;\n", true},
+		{"table_named_where", "postgresql", "DELETE FROM \"where\";\n", true},
+		{"cte_with_inner_where_but_unconditional_delete", "postgresql", "WITH old AS (SELECT id FROM logs WHERE age > 30) DELETE FROM visits;\n", true},
+		{"pg_data_modifying_cte_unconditional_delete", "postgresql", "WITH gone AS (\n    DELETE FROM visits RETURNING id\n)\nINSERT INTO archived\nSELECT id FROM gone;\n", true},
+		{"pg_data_modifying_cte_conditional_delete", "postgresql", "WITH gone AS (\n    DELETE FROM visits WHERE id = 1 RETURNING id\n)\nINSERT INTO archived\nSELECT id FROM gone;\n", false},
+		{"pg_data_modifying_cte_second_cte_tautology", "postgresql", "WITH a AS (SELECT 1), b AS (DELETE FROM visits WHERE TRUE RETURNING id) SELECT * FROM b;\n", true},
+		{"pg_nested_data_modifying_cte", "postgresql", "WITH outer_cte AS (WITH inner_cte AS (DELETE FROM visits RETURNING id) SELECT * FROM inner_cte) SELECT * FROM outer_cte;\n", true},
+		{"explain_analyze_delete", "postgresql", "EXPLAIN ANALYZE DELETE FROM visits;\n", true},
+		{"explain_analyze_verbose_delete", "postgresql", "EXPLAIN ANALYZE VERBOSE DELETE FROM visits;\n", true},
+		{"explain_verbose_analyze_delete", "postgresql", "EXPLAIN VERBOSE ANALYZE DELETE FROM visits;\n", true},
+		{"explain_analyse_verbose_delete", "postgresql", "EXPLAIN ANALYSE VERBOSE DELETE FROM visits;\n", true},
+		{"explain_analyze_format_tree_delete", "mysql", "EXPLAIN ANALYZE FORMAT=TREE DELETE FROM visits;\n", true},
+		{"explain_verbose_only_delete", "postgresql", "EXPLAIN VERBOSE DELETE FROM visits;\n", false},
+		{"explain_analyze_false_delete", "postgresql", "EXPLAIN (ANALYZE FALSE) DELETE FROM visits;\n", false},
+		{"explain_only_delete", "postgresql", "EXPLAIN DELETE FROM visits;\n", false},
+		{"tautology_where_1_eq_1", "mysql", "DELETE FROM visits WHERE 1 = 1;\n", true},
+		{"tautology_where_1", "mysql", "DELETE FROM visits WHERE 1;\n", true},
+		{"tautology_where_true", "postgresql", "DELETE FROM visits WHERE (TRUE);\n", true},
+		{"conditional_delete_where", "mysql", "DELETE FROM visits WHERE id = 1;\n", false},
+		{"sqlite_conditional_delete", "sqlite", "DELETE FROM visits WHERE created_at < '2026-01-01';\n", false},
+		{"cte_with_conditional_delete", "postgresql", "WITH old AS (SELECT id FROM logs) DELETE FROM visits WHERE id IN (SELECT id FROM old);\n", false},
+		{"cte_named_delete_not_a_delete", "postgresql", "WITH delete AS (SELECT 1) SELECT * FROM delete;\n", false},
+		{"where_1_eq_1_with_real_filter", "mysql", "DELETE FROM visits WHERE 1 = 1 AND status = 'archived';\n", false},
+		{"delete_inside_string_literal", "sqlite", "SELECT 'DELETE FROM visits';\n", false},
+		{"delete_inside_comment", "mysql", "-- DELETE FROM visits;\nSELECT 1;\n", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := projectFixture(t, map[string]string{
+				"build.gradle": "plugins { id 'application' }\n",
+				"init.sql":     tc.sql,
+			})
+			o := Choices{Framework: "http", DB: tc.db, Database: "shop", SQL: "init.sql"}
+			prev, _, err := PreviewSQL(root, o)
+			if err != nil {
+				t.Fatalf("PreviewSQL failed: %v", err)
+			}
+			if len(prev.Steps) != 1 {
+				t.Fatalf("expected 1 step, got %d", len(prev.Steps))
+			}
+			if prev.Steps[0].Reset != tc.destructive {
+				t.Fatalf("PreviewSQL Reset=%t, want %t for SQL:\n%s", prev.Steps[0].Reset, tc.destructive, tc.sql)
+			}
+			proj := Inspect(root, o)
+			hasWarn := false
+			for _, f := range proj.Findings {
+				if f.Code == "SQL_RESET" {
+					hasWarn = true
+				}
+			}
+			if hasWarn != tc.destructive {
+				t.Fatalf("Inspect SQL_RESET warning=%t, want %t (findings=%+v)", hasWarn, tc.destructive, proj.Findings)
+			}
+		})
+	}
+}

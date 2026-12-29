@@ -73,6 +73,16 @@ func PublishedRelease(keyFile, path, id string) (Document, string, error) {
 
 // expectedID and digest bind a desktop release to the export the user confirmed.
 func PublishFeed(ctx context.Context, keyFile, src, dst, expectedID, digest string) (Document, string, error) {
+	return publishFeed(ctx, keyFile, src, dst, expectedID, digest, false)
+}
+
+// PublishFeedLegacy publishes a legacy-format Project2App package using the legacy
+// "Project2App feed v1\n" signature prefix for pre-rename clients.
+func PublishFeedLegacy(ctx context.Context, keyFile, src, dst, expectedID, digest string) (Document, string, error) {
+	return publishFeed(ctx, keyFile, src, dst, expectedID, digest, true)
+}
+
+func publishFeed(ctx context.Context, keyFile, src, dst, expectedID, digest string, legacy bool) (Document, string, error) {
 	var empty Document
 	if !filepath.IsAbs(dst) || !filepath.IsAbs(src) || filepath.Dir(src) != filepath.Dir(dst) || filepath.Ext(dst) != ".json" || filepath.Clean(dst) == filepath.Clean(keyFile) {
 		return empty, "", errors.New("请指定同一目录的安装包和 .json 清单")
@@ -81,7 +91,7 @@ func PublishFeed(ctx context.Context, keyFile, src, dst, expectedID, digest stri
 	if e != nil {
 		return empty, "", e
 	}
-	d, e := signContext(ctx, src, priv)
+	d, e := signContext(ctx, src, priv, legacy)
 	if e != nil {
 		return empty, "", e
 	}
@@ -105,9 +115,10 @@ func PublishFeed(ctx context.Context, keyFile, src, dst, expectedID, digest stri
 			return empty, "", errors.New("原清单无效，或项目和发布密钥不匹配，未覆盖")
 		}
 		if prev == d {
-			return d, pub, nil
+			return prev, pub, nil
 		}
-		if !newer(d.Entry.Version, prev.Entry.Version) {
+		sameEntry := prev.Entry == d.Entry && sameTargetID(prev.Entry.ID, d.Entry.ID)
+		if !sameEntry && !newer(d.Entry.Version, prev.Entry.Version) {
 			return empty, "", errors.New("版本号必须高于已发布的 " + prev.Entry.Version + "，请提高版本后重新导出")
 		}
 	}

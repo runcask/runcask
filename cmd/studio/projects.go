@@ -18,6 +18,7 @@ import (
 type request struct {
 	ConfirmedDigest                                   string
 	RetireSnapshot                                    string
+	RetirePubState                                    string
 	RetireTargets                                     []retireTarget
 	RetireSkipped                                     []retireTarget
 	RetireUnverified                                  bool
@@ -357,6 +358,7 @@ func (s *studio) editCatalog(in request) error {
 		msg = "已切回内置演示版本，业务数据保留"
 	case "refresh":
 		s.discover()
+		s.loadPublication()
 		s.refreshBuild()
 		s.inspect()
 		s.v.Orphans = s.scanOrphans()

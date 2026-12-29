@@ -150,3 +150,31 @@ func TestMacUpdateInstall(t *testing.T) {
 		t.Fatal("prior version not saved")
 	}
 }
+
+func TestMacUpgradeFromPriorReleaseAddsWindowsDepsScript(t *testing.T) {
+	oldPath, newPath := os.Getenv("P2A_OLD_MAC_INSTALLER"), os.Getenv("P2A_MAC_INSTALLER")
+	if oldPath == "" || newPath == "" {
+		t.Skip("requires old and new Mac distributions")
+	}
+	base := t.TempDir()
+	if e := exec.Command("/usr/bin/ditto", "-x", "-k", oldPath, base).Run(); e != nil {
+		t.Fatal(e)
+	}
+	root := filepath.Join(base, "Runcask")
+	oldVerBytes, err := os.ReadFile(filepath.Join(root, "distribution.version"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldVer := string(oldVerBytes[:len(oldVerBytes)-1])
+	src, d, folder := signedFixture(t, newPath, oldVer)
+	if err := ApplyMac(t.Context(), root, folder, src, d, oldVer); err != nil {
+		t.Fatalf("ApplyMac failed upgrading %s -> %s: %v", oldVer, d.Entry.Version, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "tools", "windows-deps.sh")); err != nil {
+		t.Fatalf("upgraded Mac distribution missing tools/windows-deps.sh: %v", err)
+	}
+	real, _ := filepath.EvalSymlinks(root)
+	if err := checkMac(t.Context(), real, d.Entry.Version); err != nil {
+		t.Fatalf("post-upgrade checkMac failed: %v", err)
+	}
+}

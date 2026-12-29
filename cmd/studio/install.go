@@ -27,7 +27,7 @@ func repairPlan(checks []check, nativeJDK bool) []string {
 		if c.OK {
 			continue
 		}
-		item := map[string]string{"JDBC postgresql": "postgresql", "PostgreSQL 17": "postgresql", "pg17-windows.txz": "postgresql", "JDBC sqlite": "sqlite", "JDBC h2": "h2", "node": "node", "npm": "node", "pnpm": "pnpm", "yarn": "yarn", "mvn": "maven", "gradle": "gradle", "gradle9": "gradle9", "jre25.zip": "jre25.zip", "Java 17": "openjdk@17", "JDK 17": "openjdk@17", "mysql": "mysql@8.4", "mysqld": "mysql@8.4", "Redis": "redis", "jre8.zip": "jre8.zip", "jre21.zip": "jre21.zip"}[c.Label]
+		item := map[string]string{"JDBC postgresql": "postgresql", "PostgreSQL 17": "postgresql", "pg17-windows.txz": "postgresql", "JDBC sqlite": "sqlite", "JDBC h2": "h2", "node": "node", "npm": "node", "pnpm": "pnpm", "yarn": "yarn", "mvn": "maven", "gradle": "gradle", "gradle9": "gradle9", "jre.zip": "jre.zip", "mysql.zip": "mysql.zip", "dotnet.zip": "dotnet.zip", "win-x64-based-readytorun.zip": "win-x64-based-readytorun.zip", "jre25.zip": "jre25.zip", "Java 17": "openjdk@17", "JDK 17": "openjdk@17", "mysql": "mysql@8.4", "mysqld": "mysql@8.4", "Redis": "redis", "jre8.zip": "jre8.zip", "jre21.zip": "jre21.zip"}[c.Label]
 		switch c.Label {
 		case "JDK 8", "Java 8":
 			if nativeJDK {
@@ -56,6 +56,12 @@ func repairPlan(checks []check, nativeJDK bool) []string {
 }
 func prepareCommand(ctx context.Context, base, brew, item string) (*exec.Cmd, error) {
 	switch item {
+	case "jre.zip", "mysql.zip", "dotnet.zip", "win-x64-based-readytorun.zip":
+		script := filepath.Join(base, "tools/windows-deps.sh")
+		if !regular(script) {
+			return nil, fmt.Errorf("未找到 %s 下载脚本，请从源码目录运行 bash tools/windows-deps.sh %s 或补齐 Windows-C2C/deps/%s", item, item, item)
+		}
+		return exec.CommandContext(ctx, "/bin/bash", script, item), nil
 	case "jdk8", "jdk21", "jdk25", "jre25.zip", "jre8.zip", "jre21.zip":
 		return exec.CommandContext(ctx, "/bin/bash", filepath.Join(base, "tools/java-runtimes.sh"), item), nil
 	case "gradle", "gradle9", "h2", "sqlite", "postgresql":

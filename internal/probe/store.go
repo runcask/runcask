@@ -60,7 +60,7 @@ func readState(dir string) (state, error) {
 			return s, nil
 		}
 	}
-	if s.Schema == schemaHash(noDB) {
+	if isNoDBSchema(s.Schema) {
 		if f, e := os.Stat(filepath.Join(dir, "data")); e != nil || !f.IsDir() {
 			return s, errors.New("数据目录不完整")
 		}
@@ -378,7 +378,7 @@ func BeforeUpgrade(root, bundle string) error {
 	if e != nil {
 		return e
 	}
-	if old.Schema != schemaHash(s) {
+	if !sameSchema(old.Schema, schemaHash(s)) {
 		if _, e = increments(bundle, old.Schema); e != nil {
 			return e
 		}

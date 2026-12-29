@@ -22,6 +22,64 @@ var win64 = []component{
 	{"win-x64-based-readytorun.zip", "net10.0/", "garnet", "4edb21afc42d036b2e7feca27e982377988097428e32d0cdf300c07ca822d42a"},
 }
 
+// VerifyRuntimeArchive verifies that path is a regular, readable ZIP archive
+// whose SHA-256 and archive prefix match the pinned runtime manifest for name.
+func VerifyRuntimeArchive(path, name string) error {
+	var want component
+	found := false
+	for _, c := range win64 {
+		if c.name == name {
+			want, found = c, true
+			break
+		}
+	}
+	if !found {
+		for _, v := range []int{8, 21, 25} {
+			if c, ok := javaComponent(v); ok && c.name == name {
+				want, found = c, true
+				break
+			}
+		}
+	}
+	if !found {
+		return fmt.Errorf("未知运行库组件 %s", name)
+	}
+	st, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !st.Mode().IsRegular() || st.Size() == 0 {
+		return fmt.Errorf("%s 不是有效的普通文件", name)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	h := sha256.New()
+	size, err := stream.Copy(context.Background(), h, f)
+	if err != nil {
+		return err
+	}
+	if fmt.Sprintf("%x", h.Sum(nil)) != want.sha {
+		return fmt.Errorf("SHA256 %s 校验不匹配（文件可能损坏或版本不符）", name)
+	}
+	z, err := zip.NewReader(f, size)
+	if err != nil || len(z.File) == 0 {
+		return fmt.Errorf("ZIP %s 无法读取或为空", name)
+	}
+	for _, entry := range z.File {
+		if entry.FileInfo().IsDir() {
+			continue
+		}
+		if !strings.HasPrefix(entry.Name, want.prefix) {
+			return fmt.Errorf("ZIP_INVALID %s 目录前缀不符", name)
+		}
+		break
+	}
+	return nil
+}
+
 func extract(ctx context.Context, root, out string, c component) error {
 	f, e := os.Open(filepath.Join(root, c.name))
 	if e != nil {
@@ -90,6 +148,21 @@ func Unpack(root, out string, cfg *Config) error { return UnpackFor(root, out, c
 
 const mysqlLiteSHA = "ffe7913e3094746876248a2d5e1967f25a6e36f01f58dc46a7e97550c5d847f7"
 
+func javaComponent(version int) (component, bool) {
+	switch version {
+	case 8:
+		return component{"jre8.zip", "zulu8.98.0.201-ca-jre8.0.514-win_x64/", "java", "680069ab8e2f2a69f505314942d4e018f5a32161b96ba0281f473248512cf32d"}, true
+	case 21:
+		return component{"jre21.zip", "zulu21.54.201-ca-jre21.0.13.1-win_x64/", "java", "888995f738298e22c34c3e4bf72230573360e4b63a19455ec76c0bf59235a972"}, true
+	case 25:
+		return component{"jre25.zip", "zulu25.38.201-ca-jre25.0.5.1-win_x64/", "java", "6c2c84c1541ea2db58bf15387454b21911505ede8d02cfcb7afba2de680ae379"}, true
+	case 17:
+		return win64[0], true
+	default:
+		return component{}, false
+	}
+}
+
 func UnpackFor(root, out string, cfg *Config, db, cache bool) error {
 	return UnpackJava(root, out, cfg, db, cache, 17)
 }
@@ -106,17 +179,11 @@ func UnpackContext(ctx context.Context, root, out string, cfg *Config, db, cache
 	cache = cache || exists("dotnet.zip") || exists("win-x64-based-readytorun.zip")
 	for _, c := range win64 {
 		if c.dest == "java" {
-			switch version {
-			case 8:
-				c = component{"jre8.zip", "zulu8.98.0.201-ca-jre8.0.514-win_x64/", "java", "680069ab8e2f2a69f505314942d4e018f5a32161b96ba0281f473248512cf32d"}
-			case 21:
-				c = component{"jre21.zip", "zulu21.54.201-ca-jre21.0.13.1-win_x64/", "java", "888995f738298e22c34c3e4bf72230573360e4b63a19455ec76c0bf59235a972"}
-			case 25:
-				c = component{"jre25.zip", "zulu25.38.201-ca-jre25.0.5.1-win_x64/", "java", "6c2c84c1541ea2db58bf15387454b21911505ede8d02cfcb7afba2de680ae379"}
-			case 17:
-			default:
+			jc, ok := javaComponent(version)
+			if !ok {
 				return fmt.Errorf("JDK 不支持 Java %d", version)
 			}
+			c = jc
 		}
 		if !db && c.dest == "mysql" || !cache && (c.dest == "dotnet" || c.dest == "garnet") {
 			continue

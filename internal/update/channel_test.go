@@ -10,6 +10,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runcask/internal/release"
 	"testing"
 )
 
@@ -158,5 +159,112 @@ func TestSignedUpdate(t *testing.T) {
 	s.Feed = "http://example.invalid/feed"
 	if s.Validate() == nil {
 		t.Fatal("plaintext")
+	}
+}
+
+func TestLegacyProject2AppFeedCompatibility(t *testing.T) {
+	dir := t.TempDir()
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubB64 := base64.StdEncoding.EncodeToString(pub)
+
+	// 1. Legacy Mac ZIP ("Project2App/distribution.version") + legacy prefix ("Project2App feed v1\n") + LegacyMacID
+	legacyZip := filepath.Join(dir, "Project2App-1.5.3-Mac.zip")
+	f, err := os.Create(legacyZip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := zip.NewWriter(f)
+	v, _ := w.Create("Project2App/distribution.version")
+	_, _ = v.Write([]byte("1.5.3\n"))
+	if w.Close() != nil || f.Close() != nil {
+		t.Fatal("zip")
+	}
+	id, ver, err := Identify(legacyZip, true)
+	if err != nil || id != LegacyMacID || ver != "1.5.3" {
+		t.Fatalf("Identify legacy mac zip = (%q, %q, %v)", id, ver, err)
+	}
+	st, _ := os.Stat(legacyZip)
+	sum, err := release.HashContext(t.Context(), legacyZip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := Entry{ID: LegacyMacID, Version: "1.5.3", File: filepath.Base(legacyZip), SHA256: sum, Bytes: st.Size()}
+	legacyDoc := Document{
+		Entry:     entry,
+		Signature: base64.StdEncoding.EncodeToString(ed25519.Sign(priv, entry.legacyPayload())),
+	}
+	feed := filepath.Join(dir, "mac-feed.json")
+	raw, _ := json.Marshal(legacyDoc)
+	if err := os.WriteFile(feed, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	// New Runcask client (MacID) must accept the legacy feed & archive, while rejecting bad signatures or wrong IDs.
+	got, err := Fetch(t.Context(), Source{Feed: feed, Key: pubB64}, MacID, "1.5.0", t.TempDir())
+	if err != nil || got != legacyDoc {
+		t.Fatalf("Runcask client rejected valid legacy Mac feed: %v", err)
+	}
+	if _, err := Fetch(t.Context(), Source{Feed: feed, Key: pubB64}, "C2C", "1.5.0", t.TempDir()); err == nil {
+		t.Fatal("legacy Mac feed accepted for non-Mac product ID")
+	}
+	badSig := legacyDoc
+	badSig.Entry.Version = "1.5.9"
+	if verify(Source{Feed: feed, Key: pubB64}, badSig, MacID, "1.5.0") == nil {
+		t.Fatal("accepted tampered legacy feed")
+	}
+
+	// 2. Publisher upgrading the legacy Mac feed to a new Runcask 1.5.5 Mac ZIP with the SAME key must succeed!
+	keyFile := filepath.Join(t.TempDir(), "mac.key")
+	if err := os.WriteFile(keyFile, priv.Seed(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	newZip := filepath.Join(dir, "Runcask-1.5.5-Mac.zip")
+	nf, err := os.Create(newZip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nw := zip.NewWriter(nf)
+	nv, _ := nw.Create("Runcask/distribution.version")
+	_, _ = nv.Write([]byte("1.5.5\n"))
+	if nw.Close() != nil || nf.Close() != nil {
+		t.Fatal("new zip")
+	}
+	upgraded, _, err := PublishFeed(t.Context(), keyFile, newZip, feed, "", "")
+	if err != nil {
+		t.Fatalf("PublishFeed failed upgrading legacy Mac feed: %v", err)
+	}
+	if upgraded.Entry.ID != MacID || upgraded.Entry.Version != "1.5.5" {
+		t.Fatalf("unexpected upgraded entry: %+v", upgraded.Entry)
+	}
+	// Verify upgraded feed is now signed with new "Runcask feed v1\n" prefix.
+	sigBytes, _ := base64.StdEncoding.DecodeString(upgraded.Signature)
+	if !ed25519.Verify(pub, upgraded.Entry.payload(), sigBytes) {
+		t.Fatal("upgraded feed was not signed with Runcask feed v1 prefix")
+	}
+
+	// 3. Downgrade against legacy feed must still fail, and wrong key must still fail.
+	otherKey := filepath.Join(t.TempDir(), "other.key")
+	if _, err := CreatePublisherKey(otherKey); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := PublishFeed(t.Context(), otherKey, newZip, feed, "", ""); err == nil {
+		t.Fatal("wrong publisher key overwrote feed")
+	}
+
+	// 4. SignLegacy must accept legacy-format packages (and produce signatures verifiable with
+	// legacy "Project2App feed v1\n" prefix), while rejecting Runcask-format packages.
+	legacySigned, err := SignLegacy(legacyZip, priv)
+	if err != nil {
+		t.Fatalf("SignLegacy rejected legacy Mac zip: %v", err)
+	}
+	legacySigBytes, _ := base64.StdEncoding.DecodeString(legacySigned.Signature)
+	if !ed25519.Verify(pub, legacySigned.Entry.legacyPayload(), legacySigBytes) {
+		t.Fatal("SignLegacy did not sign with legacy Project2App feed v1 prefix")
+	}
+	if _, err := SignLegacy(newZip, priv); err == nil {
+		t.Fatal("SignLegacy erroneously accepted Runcask-format Mac zip")
 	}
 }

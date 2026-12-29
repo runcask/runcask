@@ -131,6 +131,12 @@
       "dotnet.zip",
       "win-x64-based-readytorun.zip"
     ],
+    "tools/windows-deps.sh": [
+      "jre.zip",
+      "mysql.zip",
+      "dotnet.zip",
+      "win-x64-based-readytorun.zip"
+    ],
     "tools/java-runtimes.sh": [
       "jre8.zip",
       "jre21.zip",

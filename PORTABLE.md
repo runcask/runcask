@@ -1,4 +1,4 @@
-# Runcask 1.5.4 试用指南
+# Runcask 1.5.5 试用指南
 
 工作台含 Apple 芯片和 Intel 两种 Mac 可执行文件，目标系统为 macOS 13 或更高版本。已在 Apple 芯片上测试。工作台会为 Intel Mac 选择对应的 JDK 8、21、25 和 PostgreSQL 包。Intel 硬件上的完整启动流程仍待验证。它将可信 Java 项目构建成 Windows x64 的单文件安装包。接收方安装时会解压程序和运行库，启动后在本机运行真实的服务。数据库写入留在接收方电脑上。
 
@@ -57,7 +57,7 @@ bash tools/portable.sh gradle
 bash tools/portable.sh postgresql
 mkdir -p local/exports
 bin/runcask build -offline -db postgresql -sql seeds/visits.sql -out local/pg-counter examples/gradle-shop
-bin/pack -bundle local/pg-counter -id p-706f737467726573 -title PG计数器 -version 1.5.4 -dest local/exports/PG.exe
+bin/pack -bundle local/pg-counter -id p-706f737467726573 -title PG计数器 -version 1.5.5 -dest local/exports/PG.exe
 ```
 
 可识别常见 PostgreSQL JDBC 地址与构建依赖。服务只监听 127.0.0.1，端口动态分配，与系统数据库分离。库名请使用字母开头的英文、数字、下划线或横线，最多 63 个字符。准备支持 JDBC 执行的 UTF-8 SQL，去掉建库、切换库、psql 反斜杠命令、COPY FROM STDIN 和需要超级用户的操作。数据表默认建在 public。现有业务代码须接受注入的数据源。Windows 新安装包已包含解压后的 PostgreSQL 运行库，安装时无需外部 tar。请用普通账户启动。从 1.4 系列或更早版本首次升级 PostgreSQL 项目时，请直接运行新版安装包，旧更新程序依赖原归档格式。本批未做 Windows 实机测试。
@@ -128,6 +128,8 @@ Java 17 的三服务示例需要本机已有 JDK 17。
 
 ```bash
 bash tools/portable.sh gradle
+bash tools/windows-deps.sh jre.zip
+bin/runcask doctor examples/service-group
 mkdir -p local/exports
 bin/runcask build -offline -out local/group examples/service-group
 bin/pack -bundle local/group -id p-7365727669636501 -title 多服务示例 -dest local/exports/Services.exe
@@ -141,7 +143,12 @@ bin/pack -bundle local/group -id p-7365727669636501 -title 多服务示例 -dest
 
 在「构建与打包 → 最近导出」点「全部校验」，会逐一检查当前项目的全部导出记录。中途可取消。历史导出和构建记录不再因条数上限自动丢弃仍在磁盘上的产物，列表默认折叠展示，可按需展开查看。缺少 .sha256 且安装包仍与导出记录一致时，可点「补回校验文件」。工具会重新计算摘要并仅创建缺失文件，已存在的文件不会被覆盖。
 
-## 1.5.4 的数据与升级
+## 1.5.5 的数据与升级
+
+**旧版 Project2App 兼容与一次性迁移**　Runcask 1.5.5 兼容旧版 Project2App 的无数据库实例状态、旧版单文件安装包解包（含 `Project2App.exe` 与 `Runcask.exe` 启动器格式校验）以及旧版 Ed25519 更新清单（`Project2App feed v1` 与 `project2app-mac-arm64`）。注意：**改名前已安装的 `Project2App` 客户端**（仅验签 `Project2App feed v1` 且仅识别 `Project2App.exe` / `Project2App.app`）无法通过在线自动更新直接跳到 `Runcask`，需要做一次手动过渡：
+- **Windows 接收端**：直接运行新版 Runcask `.exe` 安装包完成一次性迁移。安装器会自动检测 `%LOCALAPPDATA%\Project2App\<项目ID>`，先校验兼容性并创建冷备份，再经校验迁移数据、备份和更新订阅到 `%LOCALAPPDATA%\Runcask\<项目ID>`（若新旧目录同时存在数据则中止自动覆盖，等待人工整理）。迁移后即可继续使用 Runcask 后续自动更新。
+- **Mac 构建端**：完整解压新版 `Runcask-1.5.5-Mac.zip` 并打开 `Runcask.app`。工作台会自动沿用 `~/Library/Application Support/Project2App/` 下的项目清单、运行库、密钥和单一更新订阅；如需继续沿用旧解压目录里的历史构建与历史导出安装包，请将旧目录下的 `local/exports/` 复制到新解压目录的 `local/exports/`，再点「环境检查 → 重新检查」（原目录文件不会被自动改动）。
+- **发布端过渡签名**：如仍需向改名前的旧 `Project2App` 客户端推送旧格式（含 `Project2App.exe`）过渡更新，可使用 `bin/pack update-feed -legacy-signature` 显式按旧前缀签名；从 `Runcask 1.5.4` 起的所有客户端均可直接自动更新至 `v1.5.5` 及后续版本。
 
 **在 Windows 打开或退出**　安装后双击桌面快捷方式，工作台会在浏览器打开。关闭网页后，应用可能仍在运行。点通知区域里的 Runcask 图标可再次打开工作台，右键可选「停止应用并退出工作台」。安装新版本或卸载前请先退出。托盘不可用时，可再次双击快捷方式进入工作台。应用内的「停止」只停止当前项目。首次安装可选择是否安装。已有版本才提供升级、卸载和取消，卸载还需要再次确认。
 
@@ -161,7 +168,7 @@ bin/pack -bundle local/group -id p-7365727669636501 -title 多服务示例 -dest
 
 **前端**　保留 npm、pnpm 或 Yarn 中一种锁文件。安装对应工具后再构建。支持常见 Vite 字面量 outDir 和单个 Angular `dist/项目名/browser`，无法自动识别时请明确填写产物目录。
 
-**整理旧版本**　在「最近导出」出现「整理旧版本」后可查看待处理文件（包括超过最近三次的已登记旧导出、旧构建、配套 HTML 报告，以及同项目归属的未登记旧产物）。服务端会为本次核对生成包含文件、校验文件及 HTML 报告摘要的快照编号，前端仅提交确认编号（支持大量历史记录清理）；执行前若输出目录出现新增、缺失、替换或内容变化，工作台会自动中止并要求重新核对。保留最近三次构建与导出、当前构建和已识别的更新清单引用包。未登记安装包若配套 `.sha256` 校验不匹配或格式异常，会自动跳过并提示异常，不会移动该文件；若缺少 `.sha256` 校验文件，会单独向用户二次确认。手动移除的旧文件仅清理记录。已登记导出缺少配套校验文件时仍会核对清单记录的内容摘要，内容异常则停止。工作台在输出目录所在的卷暂存并二次复核后，通过 Mac 系统接口移到废纸篓。若磁盘或权限不支持或复核异常，工作台会尝试移回，并保留清单。清空废纸篓后才会释放空间。运行数据、备份、其他项目文件和源码存档不会被自动清理。
+**整理旧版本**　在「最近导出」出现「整理旧版本」后可查看待处理文件（包括超过最近三次的已登记旧导出、旧构建、配套 HTML 报告，以及同项目归属的未登记旧产物）。服务端会为本次核对生成包含文件、校验文件、HTML 报告及磁盘更新清单状态的快照编号，前端仅提交确认编号（支持大量历史记录清理）；刷新、轮询与执行前都会重新核对磁盘更新清单和构建目录内容，若输出目录或更新清单出现新增、缺失、替换或校验异常，工作台会自动中止或暂停相关清理并要求重新核对。保留最近三次构建与导出、当前构建和已识别的更新清单引用包。未登记安装包若配套 `.sha256` 校验不匹配或格式异常，会自动跳过并提示异常，不会移动该文件；若缺少 `.sha256` 校验文件，会单独向用户二次确认。手动移除的旧文件仅清理记录。已登记导出缺少配套校验文件时仍会核对清单记录的内容摘要，内容异常则停止。工作台在输出目录所在的卷暂存并二次复核后，通过 Mac 系统接口移到废纸篓。若磁盘或权限不支持或复核异常，工作台会尝试移回，并保留清单。清空废纸篓后才会释放空间。运行数据、备份、其他项目文件和源码存档不会被自动清理。
 
 **本机诊断日志**　构建或启动失败时，可在诊断面板或「运行日志」点「打开原始日志」，查看仅当前用户可读（`0600`）的 `studio/last-diagnostic.log`。日志自动对连接串口令、JVM `-D` / Gradle `-P` / CLI 参数中的口令与令牌、环境变量、Bearer/Basic 凭据及 PEM 私钥脱敏，同时保留开头 128 KiB 与末尾 384 KiB（防止长构建日志截断末尾真实报错）。构建/启动成功、任务取消或切换项目后会自动清理。
 

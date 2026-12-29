@@ -20,9 +20,23 @@ type Estimate struct {
 	Missing                  []string
 }
 
+func missingHint(name string) string {
+	switch name {
+	case "jre.zip", "mysql.zip", "dotnet.zip", "win-x64-based-readytorun.zip":
+		return "（可运行 bash tools/windows-deps.sh " + name + " 准备）"
+	case "jre8.zip", "jre21.zip", "jre25.zip":
+		return "（可运行 bash tools/java-runtimes.sh " + name + " 准备）"
+	case "pg17-windows.txz":
+		return "（可运行 bash tools/portable.sh postgresql 准备）"
+	case "studio.exe", "setup-stub.exe":
+		return "（请先运行 bash tools/build-desktop.sh 构建）"
+	}
+	return ""
+}
+
 func (s Estimate) Check() error {
 	if len(s.Missing) != 0 {
-		return fmt.Errorf("RUNTIME 缺失或无法读取 %s", s.Missing[0])
+		return fmt.Errorf("RUNTIME 缺失或无法读取 %s%s", s.Missing[0], missingHint(s.Missing[0]))
 	}
 	if s.Known && s.Free < s.Peak {
 		return fmt.Errorf("DISK 输出磁盘可用 %.1f MB，生成及试解压预计需 %.1f MB", float64(s.Free)/1e6, float64(s.Peak)/1e6)

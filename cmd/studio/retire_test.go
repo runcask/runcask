@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runcask/internal/detect"
 	"runcask/internal/release"
+	"runcask/internal/update"
 	"testing"
 )
 
@@ -440,6 +441,231 @@ func TestRetireLargeHistoryUsesCompactServerSnapshotToken(t *testing.T) {
 	}
 	if len(s.v.Book.current().Exports) != 3 {
 		t.Fatalf("expected 3 retained exports after retiring 717 missing entries, got %d", len(s.v.Book.current().Exports))
+	}
+}
+
+func TestRetireProtectsLiveCLIPublishedManifest(t *testing.T) {
+	s := library(t)
+	s.output = t.TempDir()
+	p := s.v.Book.current()
+
+	addExport := func(name, version string) artifact {
+		full := filepath.Join(s.output, name)
+		f, err := os.Create(full)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := zip.NewWriter(f)
+		z, _ := w.Create("product.json")
+		prod := release.DefaultProduct()
+		prod.ID = p.ID
+		prod.Version = version
+		_ = json.NewEncoder(z).Encode(prod)
+		_ = w.Close()
+		_ = f.Close()
+		sum, err := release.HashContext(t.Context(), full)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full+".sha256", []byte(sum+"  "+name+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		st, _ := os.Stat(full)
+		return artifact{Name: name, Digest: sum, Bytes: st.Size()}
+	}
+
+	p.Exports = []artifact{
+		addExport("v1.4.exe", "1.4.0"),
+		addExport("v1.3.exe", "1.3.0"),
+		addExport("v1.2.exe", "1.2.0"),
+		addExport("v1.1-old.exe", "1.1.0"),
+	}
+	if err := s.save(s.v.Book); err != nil {
+		t.Fatal(err)
+	}
+	s.loadPublication()
+	s.v.Orphans = s.scanOrphans()
+	if s.retireSnap == nil || len(s.retireSnap.Candidates) != 1 || s.retireSnap.Candidates[0].Name != "v1.1-old.exe" {
+		t.Fatalf("expected v1.1-old.exe as initial retire candidate, got %+v", s.retireSnap)
+	}
+	staleConfirm, err := confirmFromSnapshot(s.retireSnap, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate CLI creating a valid update manifest for v1.1-old.exe while Studio is running!
+	key, feed := s.publisherPaths(p.ID)
+	if err := os.MkdirAll(filepath.Dir(key), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := update.CreatePublisherKey(key); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := update.PublishFeed(t.Context(), key, filepath.Join(s.output, "v1.1-old.exe"), feed, p.ID, p.Exports[3].Digest); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Even WITHOUT clicking refresh, retiring with the stale confirmation MUST abort and preserve v1.1-old.exe!
+	if err := s.retire(t.Context(), staleConfirm); err == nil {
+		t.Fatal("retire moved a live CLI-published installer!")
+	}
+	if _, err := os.Stat(filepath.Join(s.output, "v1.1-old.exe")); err != nil {
+		t.Fatalf("published installer disappeared: %v", err)
+	}
+	if s.v.Publication == nil || s.v.Publication.File != "v1.1-old.exe" {
+		t.Fatalf("expected retire abort to sync live Publication, got %+v", s.v.Publication)
+	}
+	if len(s.v.RetireCandidates) != 0 {
+		t.Fatalf("published installer still listed in RetireCandidates: %+v", s.v.RetireCandidates)
+	}
+
+	// 2. Refresh action must reload publication from disk and protect published installer.
+	s.v.Publication = nil
+	s.pubStatus = publicationStatus{State: "stale"}
+	if err := s.dispatch(request{Action: "refresh", Project: p.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if s.v.Publication == nil || s.v.Publication.File != "v1.1-old.exe" {
+		t.Fatalf("refresh did not reload disk update manifest: %+v", s.v.Publication)
+	}
+	if len(s.v.RetireCandidates) != 0 {
+		t.Fatalf("refresh left published installer in retire candidates: %+v", s.v.RetireCandidates)
+	}
+
+	// 3. When update manifest exists on disk but CANNOT be verified (e.g. corrupt or wrong key),
+	// export retirement MUST pause so a published installer cannot be removed blindly.
+	p.Exports = append(p.Exports, addExport("v1.0-oldest.exe", "1.0.0"))
+	if err := s.save(s.v.Book); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(feed, []byte(`{"Entry":{"ID":"C2C","File":"v1.0-oldest.exe"},"Signature":"corrupt"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.dispatch(request{Action: "refresh", Project: p.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if s.v.PublicationError == "" {
+		t.Fatal("expected PublicationError when feed cannot be verified")
+	}
+	if _, err := confirmFromSnapshot(s.retireSnap, false); err == nil {
+		t.Fatal("confirmFromSnapshot allowed retiring exports while manifest was unverifiable")
+	}
+	if err := s.retire(t.Context(), retireConfirm{Targets: []retireTarget{{Name: "v1.0-oldest.exe", Kind: "tracked_export"}}}); err == nil {
+		t.Fatal("retire proceeded on exports despite unverifiable update manifest")
+	}
+
+	// 4. Custom CLI manifest with MISSING Signature field must STILL pause export retirement!
+	if err := os.Remove(feed); err != nil {
+		t.Fatal(err)
+	}
+	customFeed := filepath.Join(s.output, "custom-release.json")
+	if err := os.WriteFile(customFeed, []byte(`{"Entry":{"ID":"C2C","Version":"1.1.0","File":"v1.1-old.exe"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.dispatch(request{Action: "refresh", Project: p.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if s.v.PublicationError == "" {
+		t.Fatal("expected PublicationError when custom CLI manifest omits Signature")
+	}
+	if err := s.retire(t.Context(), retireConfirm{Targets: []retireTarget{{Name: "v1.1-old.exe", Kind: "tracked_export"}}}); err == nil {
+		t.Fatal("retire proceeded on exports despite unsigned custom manifest")
+	}
+	// 4b. Truncated custom JSON manifest AND wrong-type Signature must also pause export retirement!
+	for _, badBody := range []string{
+		`{"Entry":{"ID":"C2C","Version":"1.1.0","File":"v1.1-old.exe"`,
+		`{"Entry":{"ID":"C2C","Version":"1.1.0","File":"v1.1-old.exe"},"Signature":12345}`,
+	} {
+		if err := os.WriteFile(customFeed, []byte(badBody), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.dispatch(request{Action: "refresh", Project: p.ID}); err != nil {
+			t.Fatal(err)
+		}
+		if s.v.PublicationError == "" {
+			t.Fatalf("expected PublicationError for malformed custom manifest: %s", badBody)
+		}
+		if err := s.retire(t.Context(), retireConfirm{Targets: []retireTarget{{Name: "v1.1-old.exe", Kind: "tracked_export"}}}); err == nil {
+			t.Fatalf("retire proceeded on exports despite malformed custom manifest: %s", badBody)
+		}
+	}
+	if err := os.Remove(customFeed); err != nil {
+		t.Fatal(err)
+	}
+
+	// 5. Case-mismatched filename in signed manifest must protect disk file on case-insensitive OS / same inode!
+	mixedName := "CaseMixed-1.1.0.exe"
+	p.Exports = append(p.Exports, addExport(mixedName, "1.1.0"))
+	if err := s.save(s.v.Book); err != nil {
+		t.Fatal(err)
+	}
+	// Publish via lowercased filename path (resolves to same file on macOS APFS).
+	lowerPath := filepath.Join(s.output, "casemixed-1.1.0.exe")
+	if _, err := os.Stat(lowerPath); err == nil {
+		if _, _, err := update.PublishFeed(t.Context(), key, lowerPath, feed, p.ID, p.Exports[len(p.Exports)-1].Digest); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.dispatch(request{Action: "refresh", Project: p.ID}); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range s.v.RetireCandidates {
+			if c.Name == mixedName {
+				t.Fatalf("case-mismatched published installer %s was listed as retire candidate: %+v", mixedName, c)
+			}
+		}
+		if err := s.retire(t.Context(), retireConfirm{Targets: []retireTarget{{Name: mixedName, Kind: "tracked_export"}}}); err == nil {
+			t.Fatalf("retire did not protect case-mismatched published installer %s", mixedName)
+		}
+	}
+}
+
+func TestOutputSignatureDetectsBuildFileMutation(t *testing.T) {
+	s := library(t)
+	s.output = t.TempDir()
+	p := s.v.Book.current()
+
+	buildDir := filepath.Join(s.output, "build-"+p.ID+"-20261229-120000")
+	writeValidBuildDir(t, buildDir)
+	origJar, err := os.ReadFile(filepath.Join(buildDir, "app.jar"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s.loadPublication()
+	orphans0 := s.scanOrphans()
+	if len(orphans0) != 1 || orphans0[0].Checksum != "valid" {
+		t.Fatalf("expected valid build orphan, got %+v", orphans0)
+	}
+	sig0 := s.orphanSig
+
+	// Tamper app.jar in place (same byte length to test mtime/ctime/inode sensitivity!)
+	tampered := []byte("TAMPERED-11")
+	if len(tampered) != len(origJar) {
+		t.Fatalf("test fixture length mismatch: %d vs %d", len(tampered), len(origJar))
+	}
+	if err := os.WriteFile(filepath.Join(buildDir, "app.jar"), tampered, 0600); err != nil {
+		t.Fatal(err)
+	}
+	sig1 := outputSignatureFor(s.home, s.output, s.v.Book, s.pubStatus, s.catalogStamp)
+	if sig1 == sig0 {
+		t.Fatal("outputSignatureFor failed to detect app.jar modification inside build dir")
+	}
+	orphans1 := s.scanOrphans()
+	if len(orphans1) != 1 || orphans1[0].Checksum != "invalid" {
+		t.Fatalf("expected invalid build orphan after tampering app.jar, got %+v", orphans1)
+	}
+
+	// Restore original app.jar and ensure polling signature changes again and flips back to valid!
+	if err := os.WriteFile(filepath.Join(buildDir, "app.jar"), origJar, 0600); err != nil {
+		t.Fatal(err)
+	}
+	sig2 := outputSignatureFor(s.home, s.output, s.v.Book, s.pubStatus, s.catalogStamp)
+	if sig2 == sig1 {
+		t.Fatal("outputSignatureFor failed to detect restoring app.jar inside build dir")
+	}
+	orphans2 := s.scanOrphans()
+	if len(orphans2) != 1 || orphans2[0].Checksum != "valid" {
+		t.Fatalf("expected valid build orphan after restoring app.jar, got %+v", orphans2)
 	}
 }
 

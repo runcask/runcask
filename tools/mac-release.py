@@ -38,7 +38,7 @@ def create(destination, local, identity, profile):
                 raise SystemExit("Mac 界面与工作台版本不同，请先重新构建")
         (root / "distribution.version").write_text(version + "\n", encoding="ascii")
         files = ["bin/studio", "bin/pack", "bin/runcask", "bin/studio.exe", "bin/setup-stub.exe",
-                 "tools/java-runtimes.sh", "tools/portable.sh", "PORTABLE.md"]
+                 "tools/java-runtimes.sh", "tools/portable.sh", "tools/windows-deps.sh", "PORTABLE.md"]
         for component in ["jre.zip", "mysql.zip", "dotnet.zip", "win-x64-based-readytorun.zip"]:
             files.append("Windows-C2C/deps/" + component)
         for name in files:

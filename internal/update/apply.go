@@ -15,7 +15,13 @@ import (
 	"strings"
 )
 
-var managed = []string{"bin/studio", "bin/pack", "bin/runcask", "bin/studio.exe", "bin/setup-stub.exe", "tools/portable.sh", "tools/java-runtimes.sh", "Windows-C2C/deps/jre.zip", "Windows-C2C/deps/mysql.zip", "Windows-C2C/deps/dotnet.zip", "Windows-C2C/deps/win-x64-based-readytorun.zip", "PORTABLE.md", "Runcask.app", "distribution.version", "distribution.json"}
+var managed = []string{"bin/studio", "bin/pack", "bin/runcask", "bin/studio.exe", "bin/setup-stub.exe", "tools/portable.sh", "tools/java-runtimes.sh", "tools/windows-deps.sh", "Windows-C2C/deps/jre.zip", "Windows-C2C/deps/mysql.zip", "Windows-C2C/deps/dotnet.zip", "Windows-C2C/deps/win-x64-based-readytorun.zip", "PORTABLE.md", "Runcask.app", "distribution.version", "distribution.json"}
+
+// optionalInPrior lists managed files introduced after 1.5.4 that may be absent
+// from an older Mac distribution being upgraded in place.
+var optionalInPrior = map[string]bool{
+	"tools/windows-deps.sh": true,
+}
 
 func IsDistribution(root string) bool {
 	for _, n := range []string{"distribution.json", "distribution.version"} {
@@ -45,6 +51,13 @@ func checkMac(ctx context.Context, root, version string) error {
 		}
 		rel := filepath.FromSlash(item)
 		path := filepath.Join(root, rel)
+		if optionalInPrior[item] {
+			if _, ok := hashes[item]; !ok {
+				if _, err := os.Lstat(path); os.IsNotExist(err) {
+					continue
+				}
+			}
+		}
 		real, e := filepath.EvalSymlinks(path)
 		if e != nil || real != path {
 			return errors.New("工作台目录缺失或含链接")
@@ -81,33 +94,51 @@ func checkMac(ctx context.Context, root, version string) error {
 
 // Swap only the managed program files. Preserve projects, examples, exports and previous binaries.
 func swapMac(base, fresh, backup string, names []string, validate func() error) (err error) {
-	var moved []string
+	type swapped struct {
+		name     string
+		hadPrior bool
+	}
+	var moved []swapped
 	defer func() {
 		if err == nil {
 			return
 		}
 		for j := len(moved) - 1; j >= 0; j-- {
-			name := moved[j]
-			live := filepath.Join(base, name)
-			if e := os.Rename(live, filepath.Join(fresh, name)); e != nil {
+			item := moved[j]
+			live := filepath.Join(base, item.name)
+			if e := os.Rename(live, filepath.Join(fresh, item.name)); e != nil {
 				err = errors.Join(err, e)
 				continue
 			}
-			err = errors.Join(err, os.Rename(filepath.Join(backup, name), live))
+			if item.hadPrior {
+				err = errors.Join(err, os.Rename(filepath.Join(backup, item.name), live))
+			}
 		}
 	}()
 	for _, n := range names {
 		live, old := filepath.Join(base, n), filepath.Join(backup, n)
-		if e := os.MkdirAll(filepath.Dir(old), 0700); e != nil {
+		freshPath := filepath.Join(fresh, n)
+		hadPrior := true
+		if _, err := os.Lstat(live); os.IsNotExist(err) && optionalInPrior[n] {
+			hadPrior = false
+		}
+		if hadPrior {
+			if e := os.MkdirAll(filepath.Dir(old), 0700); e != nil {
+				return e
+			}
+			if e := os.Rename(live, old); e != nil {
+				return e
+			}
+		} else if e := os.MkdirAll(filepath.Dir(live), 0700); e != nil {
 			return e
 		}
-		if e := os.Rename(live, old); e != nil {
+		if e := os.Rename(freshPath, live); e != nil {
+			if hadPrior {
+				return errors.Join(e, os.Rename(old, live))
+			}
 			return e
 		}
-		if e := os.Rename(filepath.Join(fresh, n), live); e != nil {
-			return errors.Join(e, os.Rename(old, live))
-		}
-		moved = append(moved, n)
+		moved = append(moved, swapped{name: n, hadPrior: hadPrior})
 	}
 	return validate()
 }

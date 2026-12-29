@@ -120,7 +120,7 @@ func persist(ctx context.Context, c Config, root string, progress, ready func(st
 	if e = ctx.Err(); e != nil {
 		return e
 	}
-	if st.Schema != schema {
+	if !sameSchema(st.Schema, schema) {
 		progress("校验增量脚本，在备份副本中迁移")
 		if e = i.migrate(root, st, schema); e != nil {
 			return e
@@ -188,8 +188,21 @@ func schemaHash(sql string) string {
 			prefix = kind + "-"
 		}
 	}
-	if sql == noDB {
+	if sql == noDB || sql == legacyNoDBP2A || sql == legacyNoDBRC {
 		prefix = "nodb-"
 	}
 	return prefix + fmt.Sprintf("%x", sha256.Sum256([]byte(sql)))
+}
+func isNoDBSchema(schema string) bool {
+	switch schema {
+	case schemaHash(noDB),
+		schemaHash(legacyNoDBP2A),
+		schemaHash(legacyNoDBRC),
+		fmt.Sprintf("%x", sha256.Sum256([]byte(legacyNoDBP2A))):
+		return true
+	}
+	return false
+}
+func sameSchema(a, b string) bool {
+	return a == b || (isNoDBSchema(a) && isNoDBSchema(b))
 }

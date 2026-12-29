@@ -27,7 +27,7 @@ func main() {
 		n    int
 	}{{"icp4", 16}, {"icp5", 32}, {"icp6", 64}, {"ic07", 128}, {"ic08", 256}, {"ic09", 512}, {"ic10", 1024}} {
 		var p bytes.Buffer
-		if e := png.Encode(&p, artwork.Logo(size.n)); e != nil {
+		if e := png.Encode(&p, artwork.MacLogo(size.n)); e != nil {
 			panic(e)
 		}
 		b = append(b, size.name...)

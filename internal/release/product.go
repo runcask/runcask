@@ -13,10 +13,18 @@ import (
 	"unicode/utf8"
 )
 
+const (
+	PackageFormatLegacy  = 1
+	PackageFormatCurrent = 2
+	LauncherCurrent      = "Runcask.exe"
+	LauncherLegacy       = "Project2App.exe"
+)
+
 type Branding struct{ Publisher, Welcome, Splash, Accent string }
 type Product struct {
 	ID, Title, Version string
 	Brand              Branding
+	Format             int `json:",omitempty"`
 }
 
 var accent = regexp.MustCompile(`^#[a-fA-F0-9]{6}$`)
@@ -45,6 +53,9 @@ var title = regexp.MustCompile("^[\\p{L}\\p{N}][\\p{L}\\p{N} _().-]{0,31}$")
 func (p Product) Validate() error {
 	if err := p.Brand.Validate(); err != nil {
 		return err
+	}
+	if p.Format != 0 && p.Format != PackageFormatLegacy && p.Format != PackageFormatCurrent {
+		return errors.New("不支持的安装包格式版本")
 	}
 	if !productID.MatchString(p.ID) {
 		return errors.New("项目标识无效")
@@ -87,6 +98,28 @@ func InstalledProduct(dir string) (Product, error) {
 	}
 	defer f.Close()
 	return readProduct(f)
+}
+
+func InstalledLauncher(dir string) (string, error) {
+	var found []string
+	for _, name := range []string{LauncherCurrent, LauncherLegacy} {
+		path := filepath.Join(dir, name)
+		st, err := os.Lstat(path)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil || !st.Mode().IsRegular() {
+			return "", errors.New("启动器文件异常")
+		}
+		found = append(found, path)
+	}
+	if len(found) == 0 {
+		return "", errors.New("未找到可执行启动器")
+	}
+	if len(found) > 1 {
+		return "", errors.New("程序目录存在多个启动器")
+	}
+	return found[0], nil
 }
 
 func Demo(base string) string {

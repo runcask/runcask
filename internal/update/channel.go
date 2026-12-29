@@ -27,9 +27,20 @@ import (
 	"time"
 )
 
-const MacID = "runcask-mac-arm64"
+const (
+	MacID       = "runcask-mac-arm64"
+	LegacyMacID = "project2app-mac-arm64"
+
+	feedPrefix       = "Runcask feed v1\n"
+	legacyFeedPrefix = "Project2App feed v1\n"
+)
 const Version = detect.ToolVersion
 const limit = 4 << 30
+
+func isMacID(id string) bool { return id == MacID || id == LegacyMacID }
+func sameTargetID(entryID, expectedID string) bool {
+	return entryID == expectedID || (isMacID(entryID) && isMacID(expectedID))
+}
 
 type Source struct {
 	Feed, Key string
@@ -75,7 +86,14 @@ func (s Source) Validate() error {
 }
 func (e Entry) payload() []byte {
 	b, _ := json.Marshal(e)
-	return append([]byte("Runcask feed v1\n"), b...)
+	return append([]byte(feedPrefix), b...)
+}
+func (e Entry) legacyPayload() []byte {
+	b, _ := json.Marshal(e)
+	return append([]byte(legacyFeedPrefix), b...)
+}
+func (e Entry) verifySignature(key ed25519.PublicKey, sig []byte) bool {
+	return ed25519.Verify(key, e.payload(), sig) || ed25519.Verify(key, e.legacyPayload(), sig)
 }
 func (e Entry) valid() bool {
 	if !versionPattern.MatchString(e.Version) || e.ID == "" || e.Bytes <= 0 || e.Bytes > limit || !filepath.IsLocal(e.File) || strings.ContainsAny(e.File, "/\\:\x00?#") || strings.Contains(e.File, "..") {
@@ -85,7 +103,7 @@ func (e Entry) valid() bool {
 	if err != nil || len(h) != 32 {
 		return false
 	}
-	if e.ID == MacID {
+	if isMacID(e.ID) {
 		return strings.HasSuffix(e.File, ".zip")
 	}
 	return strings.HasSuffix(e.File, ".exe")
@@ -100,22 +118,74 @@ func Identify(file string, mac bool) (id, version string, err error) {
 		return "", "", e
 	}
 	defer z.Close()
-	f, e := z.Open("Runcask/distribution.version")
-	if e != nil {
-		return "", "", errors.New("找不到 Mac 分发版本文件")
+	readVer := func(name string) (string, bool, error) {
+		f, err := z.Open(name)
+		if os.IsNotExist(err) {
+			return "", false, nil
+		}
+		if err != nil {
+			return "", false, err
+		}
+		defer f.Close()
+		b, err := io.ReadAll(io.LimitReader(f, 64))
+		return strings.TrimSpace(string(b)), true, err
 	}
-	defer f.Close()
-	b, e := io.ReadAll(io.LimitReader(f, 64))
-	return MacID, strings.TrimSpace(string(b)), e
+	vNew, hasNew, eNew := readVer("Runcask/distribution.version")
+	if eNew != nil {
+		return "", "", eNew
+	}
+	vOld, hasOld, eOld := readVer("Project2App/distribution.version")
+	if eOld != nil {
+		return "", "", eOld
+	}
+	if hasNew && hasOld {
+		return "", "", errors.New("Mac 分发包包含冲突的版本文件")
+	}
+	if hasNew {
+		return MacID, vNew, nil
+	}
+	if hasOld {
+		return LegacyMacID, vOld, nil
+	}
+	return "", "", errors.New("找不到 Mac 分发版本文件")
 }
 func Sign(file string, priv ed25519.PrivateKey) (Document, error) {
-	return signContext(context.Background(), file, priv)
+	return signContext(context.Background(), file, priv, false)
 }
-func signContext(ctx context.Context, file string, priv ed25519.PrivateKey) (Document, error) {
+
+// SignLegacy signs a legacy Project2App-format archive using the legacy
+// "Project2App feed v1\n" domain prefix so pre-rename Project2App clients
+// can verify the feed. It refuses to legacy-sign Runcask-format archives
+// that pre-rename clients cannot unpack.
+func SignLegacy(file string, priv ed25519.PrivateKey) (Document, error) {
+	return signContext(context.Background(), file, priv, true)
+}
+
+func isLegacyPackage(file string, mac bool) bool {
+	z, err := zip.OpenReader(file)
+	if err != nil {
+		return false
+	}
+	defer z.Close()
+	if mac {
+		_, errOld := z.Open("Project2App/distribution.version")
+		_, errNew := z.Open("Runcask/distribution.version")
+		return errOld == nil && os.IsNotExist(errNew)
+	}
+	_, errOld := z.Open(release.LauncherLegacy)
+	_, errNew := z.Open(release.LauncherCurrent)
+	return errOld == nil && os.IsNotExist(errNew)
+}
+
+func signContext(ctx context.Context, file string, priv ed25519.PrivateKey, legacy bool) (Document, error) {
 	var doc Document
-	id, version, e := Identify(file, strings.HasSuffix(file, ".zip"))
+	mac := strings.HasSuffix(file, ".zip")
+	id, version, e := Identify(file, mac)
 	if e != nil {
 		return doc, e
+	}
+	if legacy && !isLegacyPackage(file, mac) {
+		return doc, errors.New("旧版 Project2App 客户端无法解包新版 Runcask 安装包，请勿使用旧签名格式；改名前用户请直接运行新版安装包或解压新版 Mac 分发包完成一次性迁移")
 	}
 	st, e := os.Lstat(file)
 	if e != nil || !st.Mode().IsRegular() {
@@ -129,7 +199,11 @@ func signContext(ctx context.Context, file string, priv ed25519.PrivateKey) (Doc
 	if !doc.Entry.valid() || len(priv) != ed25519.PrivateKeySize {
 		return doc, errors.New("无效更新包，请使用稳定数字版本、有效签名密钥和不超过 4 GiB 的文件")
 	}
-	doc.Signature = base64.StdEncoding.EncodeToString(ed25519.Sign(priv, doc.Entry.payload()))
+	payload := doc.Entry.payload()
+	if legacy {
+		payload = doc.Entry.legacyPayload()
+	}
+	doc.Signature = base64.StdEncoding.EncodeToString(ed25519.Sign(priv, payload))
 	return doc, nil
 }
 func verify(s Source, doc Document, id, current string) error {
@@ -138,10 +212,10 @@ func verify(s Source, doc Document, id, current string) error {
 	}
 	key, _ := base64.StdEncoding.DecodeString(s.Key)
 	sig, err := base64.StdEncoding.DecodeString(doc.Signature)
-	if err != nil || !doc.Entry.valid() || !ed25519.Verify(key, doc.Entry.payload(), sig) {
+	if err != nil || !doc.Entry.valid() || !doc.Entry.verifySignature(key, sig) {
 		return errors.New("更新签名无效，未安装")
 	}
-	if doc.Entry.ID != id {
+	if !sameTargetID(doc.Entry.ID, id) {
 		return errors.New("更新项目标识不匹配")
 	}
 	if !versionPattern.MatchString(current) {
@@ -319,7 +393,7 @@ func Package(folder string, doc Document) string {
 	return filepath.Join(folder, doc.Entry.SHA256+filepath.Ext(doc.Entry.File))
 }
 func match(file string, e Entry) error {
-	id, v, err := Identify(file, e.ID == MacID)
+	id, v, err := Identify(file, isMacID(e.ID))
 	if err != nil || id != e.ID || v != e.Version {
 		return errors.New("更新文件内部标识或版本不匹配")
 	}

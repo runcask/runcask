@@ -50,6 +50,7 @@ type view struct {
 	CatalogStamp, StudioVersion, SampleDir                  string
 	Welcome, HasDemo                                        bool
 	Publication                                             *publication
+	PublicationError                                        string
 	CatalogRecovery                                         *catalogOffer
 	ReplicaFailed                                           bool
 	Updates                                                 updateView
@@ -84,6 +85,7 @@ type view struct {
 type studio struct {
 	catalogStamp  string
 	orphanSig     string
+	pubStatus     publicationStatus
 	retireSnap    *retireSnapshot
 	replicaFailed atomic.Bool
 	updates       updateAgent
@@ -249,6 +251,7 @@ func (s *studio) work(ctx context.Context, in request) error {
 			Targets:    in.RetireTargets,
 			Skipped:    in.RetireSkipped,
 			Unverified: in.RetireUnverified,
+			PubState:   in.RetirePubState,
 		})
 	case "verifyAll":
 		return s.verifyAll(ctx)
@@ -359,6 +362,7 @@ func (s *studio) dispatch(in request) error {
 				in.RetireTargets = resolved.Targets
 				in.RetireSkipped = resolved.Skipped
 				in.RetireUnverified = resolved.Unverified
+				in.RetirePubState = resolved.PubState
 			} else if len(in.RetireTargets) == 0 {
 				return errors.New("请先核对待清理文件列表后再确认整理")
 			}
@@ -779,28 +783,30 @@ func main() {
 		}
 		var (
 			needOrphanScan bool
+			scanHome       string
 			scanOutput     string
 			scanBook       catalog
-			scanPub        *publication
 			scanStamp      string
 		)
 		s.Lock()
 		if !s.v.Busy && s.v.Mode == "builder" && s.configError == nil && s.v.Book.current() != nil {
-			sig := outputSignature(s.output, s.v.Book, s.v.Publication, s.catalogStamp)
+			sig := outputSignatureFor(s.home, s.output, s.v.Book, s.pubStatus, s.catalogStamp)
 			if sig != s.orphanSig {
 				needOrphanScan = true
+				scanHome = s.home
 				scanOutput = s.output
 				scanBook = s.v.Book.copy()
-				scanPub = s.v.Publication
 				scanStamp = s.catalogStamp
 			}
 		}
 		s.Unlock()
 		if needOrphanScan {
-			orphans, candidates := buildRetireSnapshot(r.Context(), scanOutput, scanBook, scanPub)
-			newSig := outputSignature(scanOutput, scanBook, scanPub, scanStamp)
+			livePub := inspectPublication(scanHome, scanOutput, scanBook.Active)
+			orphans, candidates := buildRetireSnapshotStatus(r.Context(), scanOutput, scanBook, livePub)
+			newSig := outputSignatureFor(scanHome, scanOutput, scanBook, livePub, scanStamp)
 			s.Lock()
 			if !s.v.Busy && s.catalogStamp == scanStamp && s.v.Book.Active == scanBook.Active {
+				s.applyPublicationLocked(livePub)
 				s.applyRetireSnapshotLocked(orphans, candidates, newSig)
 			}
 			s.Unlock()

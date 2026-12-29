@@ -15,6 +15,7 @@ func publisher(action string, args []string) error {
 	key := fs.String("key", "", "项目目录之外的私钥文件路径")
 	out := fs.String("out", "", "要创建或更新的清单文件")
 	file := fs.String("file", "", "与清单同目录的 EXE 或 Mac ZIP")
+	legacy := fs.Bool("legacy-signature", false, "仅用于旧版 Project2App 格式过渡包，使用旧签名格式")
 	if e := fs.Parse(args); e != nil {
 		return e
 	}
@@ -47,7 +48,12 @@ func publisher(action string, args []string) error {
 	if e != nil {
 		return e
 	}
-	doc, _, e := update.PublishFeed(context.Background(), *key, src, dst, "", "")
+	var doc update.Document
+	if *legacy {
+		doc, _, e = update.PublishFeedLegacy(context.Background(), *key, src, dst, "", "")
+	} else {
+		doc, _, e = update.PublishFeed(context.Background(), *key, src, dst, "", "")
+	}
 	if e != nil {
 		return e
 	}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"debug/pe"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -128,7 +129,39 @@ func (s *studio) checksFor(compiling bool) []check {
 	}
 	for _, c := range files {
 		c.OK = regular(c.Info)
-		if c.Group != "导出" {
+		if c.Group == "导出" {
+			switch c.Label {
+			case "Windows 启动器", "Windows 安装器":
+				if c.OK {
+					f, err := pe.Open(c.Info)
+					if err != nil {
+						c.OK = false
+						c.Info += "（不是有效的 Windows 可执行文件）"
+					} else {
+						okArch := f.Machine == pe.IMAGE_FILE_MACHINE_AMD64
+						f.Close()
+						if !okArch {
+							c.OK = false
+							c.Info += "（架构非 Windows x64）"
+						}
+					}
+				}
+			case "jre.zip", "jre8.zip", "jre21.zip", "jre25.zip", "mysql.zip", "dotnet.zip", "win-x64-based-readytorun.zip":
+				if err := probe.VerifyRuntimeArchive(c.Info, c.Label); err != nil {
+					c.OK = false
+					if !os.IsNotExist(err) {
+						c.Info += "（" + err.Error() + "）"
+					}
+				}
+			case "pg17-windows.txz":
+				if err := release.VerifyPGArchive(c.Info); err != nil {
+					c.OK = false
+					if !os.IsNotExist(err) {
+						c.Info += "（" + err.Error() + "）"
+					}
+				}
+			}
+		} else {
 			c.OK = executable(c.Info)
 		}
 		if strings.HasPrefix(c.Label, "JDK ") {
@@ -329,12 +362,9 @@ func (s *studio) produceMode(ctx context.Context, action, id string, sign bool) 
 	c = c.copy()
 	p = c.current()
 	s.Lock()
-	published := ""
-	if s.v.Publication != nil {
-		published = s.v.Publication.File
-	}
+	pubStatus := s.loadPublication()
 	p.Exports = append([]artifact{{Compressed: release.CompressionSavings(dest), Signed: sign, Name: name, Digest: sum, Bytes: st.Size(), When: time.Now().Format("2006-01-02 15:04")}}, slices.Clone(p.Exports)...)
-	p.Exports = pruneMissingExports(p.Exports, s.output, published)
+	p.Exports = pruneMissingExportsStatus(p.Exports, s.output, pubStatus)
 	if e = s.save(c); e != nil {
 		s.Unlock()
 		return fmt.Errorf("安装包已生成，记录保存失败 %w", e)
@@ -349,8 +379,16 @@ func (s *studio) produceMode(ctx context.Context, action, id string, sign bool) 
 
 // Only prune old export entries whose files are already missing on disk so existing files are never orphaned.
 func pruneMissingExports(list []artifact, output, published string) []artifact {
+	var pub *publication
+	if published != "" {
+		pub = &publication{File: published}
+	}
+	return pruneMissingExportsStatus(list, output, pubStatusFromPub(pub))
+}
+
+func pruneMissingExportsStatus(list []artifact, output string, pub publicationStatus) []artifact {
 	for i := len(list) - 1; i >= 3; i-- {
-		if list[i].Name == published {
+		if pub.protects(output, list[i].Name) {
 			continue
 		}
 		if _, err := os.Lstat(filepath.Join(output, list[i].Name)); os.IsNotExist(err) {

@@ -178,7 +178,12 @@ func seedText(dir string) (string, error) {
 	return output.String(), nil
 }
 
-const noDB = "-- runcask no database\n"
+// Persistent no-database marker is decoupled from product branding.
+const (
+	noDB          = "-- no database\n"
+	legacyNoDBP2A = "-- project2app no database\n"
+	legacyNoDBRC  = "-- runcask no database\n"
+)
 
 func customSeed(dir string, p detect.Project) (string, error) {
 	a := p.Adapt

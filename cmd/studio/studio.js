@@ -222,11 +222,12 @@ function library(x,p){
  const verifiedTargets=candidates.filter(v=>!invalidOrphans.includes(v)&&!unverifiedOrphans.includes(v))
  const sampleNames=(list,limit=12)=>list.length<=limit?list.map(v=>v.Name).join('、'):list.slice(0,limit).map(v=>v.Name).join('、')+' 等共 '+list.length+' 项'
  const noticeParts=[]
+ if(x.PublicationError)noticeParts.push(x.PublicationError)
  if(invalidOrphans.length)noticeParts.push('发现 '+invalidOrphans.length+' 个未登记产物校验异常（'+sampleNames(invalidOrphans,6)+'），整理旧版本时将自动跳过，请人工核查。')
  if(unverifiedOrphans.length)noticeParts.push('发现 '+unverifiedOrphans.length+' 个缺少 .sha256 校验文件的未登记安装包（'+sampleNames(unverifiedOrphans,6)+'），整理旧版本时会单独确认。')
  hide('orphanNotice',!noticeParts.length)
  text('orphanNotice',noticeParts.join(' '))
- $('orphanNotice').classList.toggle('err',!!invalidOrphans.length)
+ $('orphanNotice').classList.toggle('err',!!invalidOrphans.length||!!x.PublicationError)
  const actionable=verifiedTargets.length+unverifiedOrphans.length
  hide('retire',!actionable||!x.RetireSnapshot)
  $('retire').disabled=x.Busy
@@ -416,7 +417,7 @@ function render(x){
  if(changed){showAllExports=false;showAllRevisions=false}
  if(changed||(!before&&p))edit()
  if(x.Picked&&before?.Picked!==x.Picked)setFolder(x.Picked)
- if(changed||x.Welcome!==before?.Welcome||JSON.stringify(before?.ExportChecks)!==JSON.stringify(x.ExportChecks)||JSON.stringify(before?.Orphans)!==JSON.stringify(x.Orphans)||before?.RetireSnapshot!==x.RetireSnapshot||JSON.stringify(before?.RetireCandidates)!==JSON.stringify(x.RetireCandidates)||before?.Busy!==x.Busy||before?.NeedsBuild!==x.NeedsBuild||JSON.stringify(x.Book)!==JSON.stringify(before?.Book))library(x,p)
+ if(changed||x.Welcome!==before?.Welcome||JSON.stringify(before?.ExportChecks)!==JSON.stringify(x.ExportChecks)||JSON.stringify(before?.Orphans)!==JSON.stringify(x.Orphans)||before?.RetireSnapshot!==x.RetireSnapshot||before?.PublicationError!==x.PublicationError||JSON.stringify(before?.Publication)!==JSON.stringify(x.Publication)||JSON.stringify(before?.RetireCandidates)!==JSON.stringify(x.RetireCandidates)||before?.Busy!==x.Busy||before?.NeedsBuild!==x.NeedsBuild||JSON.stringify(x.Book)!==JSON.stringify(before?.Book))library(x,p)
  text('activeBuild',p.Build&&!x.Payload?'构建文件缺失或已损坏':shortName(p)+(x.NeedsBuild&&p.Build?' · 导出前需重新构建':''))
  dashboard(x,p)
  text('packName',x.Title+'   v'+x.Version);text('src',x.Source)

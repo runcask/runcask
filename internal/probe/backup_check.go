@@ -61,7 +61,7 @@ func checkState(ctx context.Context, root, dir, bundle string) (string, error) {
 			return "", e
 		}
 		currentSchema = old.Schema
-		if old.Schema != next.Schema && bundle == "" {
+		if !sameSchema(old.Schema, next.Schema) && bundle == "" {
 			return "", errors.New("备份结构不兼容，已保留当前数据")
 		}
 	} else if !os.IsNotExist(err) {
@@ -75,12 +75,12 @@ func checkState(ctx context.Context, root, dir, bundle string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if currentSchema != "" && currentSchema != schemaHash(seed) {
+		if currentSchema != "" && !sameSchema(currentSchema, schemaHash(seed)) {
 			if _, e := increments(bundle, currentSchema); e != nil {
 				return "", incompatible
 			}
 		}
-		if schemaHash(seed) != next.Schema {
+		if !sameSchema(schemaHash(seed), next.Schema) {
 			if _, err := increments(bundle, next.Schema); err != nil {
 				return "", errors.New("备份与当前应用的数据库或初始化脚本不兼容，请先切换到匹配的构建版本")
 			}
@@ -94,7 +94,7 @@ func checkState(ctx context.Context, root, dir, bundle string) (string, error) {
 		engine = "SQLite"
 	case strings.HasPrefix(next.Schema, "h2-"):
 		engine = "H2"
-	case next.Schema == schemaHash(noDB):
+	case isNoDBSchema(next.Schema):
 		engine = "无数据库"
 	}
 	return engine, ctx.Err()

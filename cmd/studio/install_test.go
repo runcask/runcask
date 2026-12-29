@@ -83,3 +83,28 @@ func TestLocalRepair(t *testing.T) {
 		t.Fatal("repair failed", err)
 	}
 }
+
+func TestStudioChecksRejectCorruptRuntimeArchive(t *testing.T) {
+	s := library(t)
+	deps := filepath.Join(s.base, "Windows-C2C", "deps")
+	if err := os.MkdirAll(deps, 0700); err != nil {
+		t.Fatal(err)
+	}
+	// Codex reproducer: 9-byte corrupt jre.zip must NOT show OK in Studio checks!
+	if err := os.WriteFile(filepath.Join(deps, "jre.zip"), []byte("corrupted"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s.inspect()
+	found := false
+	for _, c := range s.v.Checks {
+		if c.Label == "jre.zip" {
+			found = true
+			if c.OK {
+				t.Fatalf("studio checks marked 9-byte corrupt jre.zip as OK: %+v", c)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("jre.zip check missing from studio checks: %+v", s.v.Checks)
+	}
+}

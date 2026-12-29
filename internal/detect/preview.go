@@ -75,7 +75,7 @@ func PreviewSQL(root string, o Choices) (SQLPreview, []SQLFile, error) {
 			if stmtInsert.MatchString(stmt) {
 				insertCount++
 			}
-			if stmtDrop.MatchString(stmt) {
+			if isDestructiveSQL(stmt) {
 				reset = true
 			}
 		}
