@@ -22,6 +22,7 @@ type request struct {
 	RetireTargets                                     []retireTarget
 	RetireSkipped                                     []retireTarget
 	RetireUnverified                                  bool
+	BackupCorrupt                                     bool
 	TemplateJSON                                      string
 	UpdateFeed, UpdateKey                             string
 	AutoUpdate                                        bool

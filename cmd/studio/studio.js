@@ -466,7 +466,7 @@ function render(x){
  const checks=x.Checks||[]
  text('count',checks.filter(c=>c.OK).length+' / '+checks.length+' 项路径可用。实际兼容性在运行或打包时检查。')
  $('checks').replaceChildren()
- for(const c of checks)line('checks',c.Group+'　'+c.Label,c.Info,make('span',c.OK?'已找到':'缺失','tag '+(c.OK?'good':'bad')))
+ for(const c of checks)line('checks',c.Group+'　'+c.Label,c.Info,make('span',c.OK?'已找到':c.Corrupt?'异常':'缺失','tag '+(c.OK?'good':'bad')))
  }
  }
  for(const b of ['reset','backup'])$(b).disabled=x.Busy||!x.HasData
@@ -664,7 +664,7 @@ async function preview(trial){
  b.type='button';box.append(make('p',''),b)
  }
  steps.forEach((s,i)=>line('sqlResult',(i+1)+' · '+s.Name,fileSize(s.Bytes)+'　建表 '+s.Creates+'　写入 '+s.Inserts+' 条语句',make('span',s.Reset?'含删除或清空':'已读取','tag '+(s.Reset?'warn':'good'))))
- box.append(make('p','语句数量按常见 SQL 格式估算。实际结果以试导入为准。','sub'))
+ box.append(make('p','语句数量按常见 SQL 格式估算。风险提示覆盖常见的删表、截断（DROP / TRUNCATE）及无条件或常见恒真条件 DELETE（含 WITH、EXPLAIN ANALYZE）；复杂表达式、触发器、存储过程或函数调用无法静态穷尽，请以人工核对与临时试导入为准。','sub'))
  }catch(e){if(stamp===revision){box.className='failed';box.textContent=e.message}}
  finally{checking=false;$('previewSQL').disabled=$('trialSQL').disabled=false;if(guideStep)renderGuide(current,active(current))}
 }

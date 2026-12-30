@@ -19,6 +19,13 @@ type publication struct {
 	File, Version, Public, Feed string
 }
 
+type knownManifest struct {
+	Output    string `json:"output"`
+	Name      string `json:"name"`
+	ProjectID string `json:"projectId"`
+	File      string `json:"file,omitempty"`
+}
+
 type publicationStatus struct {
 	Pub             *publication
 	Protected       map[string]bool
@@ -28,36 +35,100 @@ type publicationStatus struct {
 	Err             error
 }
 
-func looksLikeProjectFeed(raw []byte, name, id string) bool {
-	if id == "" {
-		return false
+func knownManifestsPath(home string) string {
+	return filepath.Join(home, "studio", "known-manifests.json")
+}
+
+func knownManifestKey(output, name string) string {
+	n := name
+	if caseInsensitiveOS() {
+		n = foldFilename(n)
 	}
-	var entryOnly struct {
-		Entry struct {
-			ID string
-		}
+	return filepath.Clean(output) + "\x00" + n
+}
+
+func loadKnownManifests(home string) (map[string]knownManifest, error) {
+	out := map[string]knownManifest{}
+	if home == "" {
+		return out, nil
 	}
-	if json.Unmarshal(raw, &entryOnly) == nil && strings.EqualFold(entryOnly.Entry.ID, id) {
-		return true
+	path := knownManifestsPath(home)
+	st, err := os.Lstat(path)
+	if os.IsNotExist(err) {
+		return out, nil
 	}
+	if err != nil {
+		return out, errors.New("无法检查更新清单登记文件 known-manifests.json，为防止误清理已发布安装包已暂停清理")
+	}
+	if !st.Mode().IsRegular() || st.Size() > 256<<10 {
+		return out, errors.New("更新清单登记文件 known-manifests.json 异常或过大，为防止误清理已发布安装包已暂停清理")
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return out, errors.New("无法读取更新清单登记文件 known-manifests.json，为防止误清理已发布安装包已暂停清理")
+	}
+	var parsed map[string]knownManifest
+	if json.Unmarshal(b, &parsed) != nil || parsed == nil {
+		return out, errors.New("更新清单登记文件 known-manifests.json 内容损坏（例如为 null 或格式无效），已保留原文件并暂停清理")
+	}
+	return parsed, nil
+}
+
+func saveKnownManifests(home string, m map[string]knownManifest) {
+	if home == "" {
+		return
+	}
+	path := knownManifestsPath(home)
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		return
+	}
+	_ = writeMetadata(path, append(b, '\n'))
+}
+
+func parseFeedOwnership(raw []byte) (parsedID, parsedFile string, validJSON, hasFeedKeys bool) {
 	var top map[string]json.RawMessage
-	if json.Unmarshal(raw, &top) == nil {
-		for k, v := range top {
-			if strings.EqualFold(k, "entry") {
-				var inner map[string]json.RawMessage
-				if json.Unmarshal(v, &inner) == nil {
-					for ik, iv := range inner {
-						if strings.EqualFold(ik, "id") {
-							var got string
-							if json.Unmarshal(iv, &got) == nil && strings.EqualFold(got, id) {
-								return true
-							}
+	if json.Unmarshal(raw, &top) != nil || top == nil {
+		return "", "", false, false
+	}
+	validJSON = true
+	for k, v := range top {
+		if strings.EqualFold(k, "signature") {
+			hasFeedKeys = true
+		}
+		if strings.EqualFold(k, "entry") {
+			hasFeedKeys = true
+			var inner map[string]json.RawMessage
+			if json.Unmarshal(v, &inner) == nil {
+				for ik, iv := range inner {
+					if strings.EqualFold(ik, "id") {
+						var got string
+						if json.Unmarshal(iv, &got) == nil {
+							parsedID = got
+						}
+					} else if strings.EqualFold(ik, "file") {
+						var got string
+						if json.Unmarshal(iv, &got) == nil {
+							parsedFile = got
 						}
 					}
 				}
 			}
 		}
+	}
+	return parsedID, parsedFile, validJSON, hasFeedKeys
+}
+
+func looksLikeProjectFeed(raw []byte, name, id string) bool {
+	if id == "" {
 		return false
+	}
+	parsedID, _, validJSON, _ := parseFeedOwnership(raw)
+	if validJSON {
+		return strings.EqualFold(parsedID, id)
 	}
 	// Truncated or syntactically corrupted JSON: treat as a project manifest if it
 	// references this project ID alongside feed-like fields or filename.
@@ -128,9 +199,30 @@ func inspectPublication(home, output, id string) publicationStatus {
 	if id == "" || output == "" {
 		return publicationStatus{State: "none"}
 	}
+	cleanOut := filepath.Clean(output)
 	key := filepath.Join(home, "studio", "publisher-keys", id+".key")
 	primaryName := "update-" + id + ".json"
 	primaryFeed := filepath.Join(output, primaryName)
+	known, knownErr := loadKnownManifests(home)
+	knownDirty := false
+	recordKnown := func(name, projID, file string) {
+		if home == "" || projID == "" || knownErr != nil {
+			return
+		}
+		k := knownManifestKey(cleanOut, name)
+		next := knownManifest{Output: cleanOut, Name: name, ProjectID: projID, File: file}
+		if prev, ok := known[k]; ok {
+			if next.File == "" {
+				next.File = prev.File
+			}
+			if prev == next {
+				return
+			}
+		}
+		known[k] = next
+		knownDirty = true
+	}
+
 	h := sha256.New()
 	h.Write([]byte(id + "\x00"))
 	if kst, err := os.Lstat(key); err == nil {
@@ -143,59 +235,123 @@ func inspectPublication(home, output, id string) publicationStatus {
 	protectedFolded := map[string]bool{}
 	var protectedInfos []os.FileInfo
 	var status publicationStatus
+	if knownErr != nil {
+		h.Write([]byte("known:corrupt\n"))
+		status.Err = knownErr
+	}
+
+	protectFile := func(file string) {
+		if file == "" {
+			return
+		}
+		protected[file] = true
+		protectedFolded[foldFilename(file)] = true
+		if refInfo, err := os.Lstat(filepath.Join(output, file)); err == nil {
+			protectedInfos = append(protectedInfos, refInfo)
+		}
+	}
 
 	checkFile := func(path, name string, primary bool) {
+		rec, hasRec := known[knownManifestKey(cleanOut, name)]
+		knownForThis := primary || (hasRec && strings.EqualFold(rec.ProjectID, id))
+		knownForOther := !primary && hasRec && rec.ProjectID != "" && !strings.EqualFold(rec.ProjectID, id)
+		protectRemembered := func() {
+			if knownForThis && rec.File != "" {
+				protectFile(rec.File)
+			}
+		}
+
 		st, err := os.Lstat(path)
 		if primary && os.IsNotExist(err) {
 			h.Write([]byte("primary:absent\n"))
 			return
 		}
 		if err != nil {
-			fmt.Fprintf(h, "err:%s:%v\n", name, err)
-			if status.Err == nil {
-				status.Err = fmt.Errorf("无法读取更新清单 %s，为防止误清理已发布安装包已暂停清理", name)
-			}
-			return
-		}
-		if !st.Mode().IsRegular() || st.Size() > 65536 {
-			if primary {
-				fmt.Fprintf(h, "bad:%s\n", name)
-				if status.Err == nil {
-					status.Err = fmt.Errorf("更新清单 %s 格式或类型异常，为防止误清理已发布安装包已暂停清理", name)
-				}
-			}
-			return
-		}
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			if primary {
-				fmt.Fprintf(h, "readerr:%s\n", name)
+			if !knownForOther {
+				protectRemembered()
+				fmt.Fprintf(h, "err:%s:%v\n", name, err)
 				if status.Err == nil {
 					status.Err = fmt.Errorf("无法读取更新清单 %s，为防止误清理已发布安装包已暂停清理", name)
 				}
 			}
 			return
 		}
+		if !st.Mode().IsRegular() {
+			if !knownForOther {
+				protectRemembered()
+				fmt.Fprintf(h, "bad:%s:%s\n", name, st.Mode().String())
+				if status.Err == nil {
+					status.Err = fmt.Errorf("更新清单 %s 文件类型异常，为防止误清理已发布安装包已暂停清理", name)
+				}
+			}
+			return
+		}
+		if st.Size() > 65536 {
+			if !knownForOther {
+				protectRemembered()
+				fmt.Fprintf(h, "oversize:%s:%d\n", name, st.Size())
+				if status.Err == nil {
+					status.Err = fmt.Errorf("更新清单 %s 超过 64 KiB 限制，为防止误清理已发布安装包已暂停清理", name)
+				}
+			}
+			return
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			if !knownForOther {
+				protectRemembered()
+				fmt.Fprintf(h, "readerr:%s:%v\n", name, err)
+				if status.Err == nil {
+					status.Err = fmt.Errorf("无法读取更新清单 %s（请检查文件权限），为防止误清理已发布安装包已暂停清理", name)
+				}
+			}
+			return
+		}
+
+		parsedID, parsedFile, validJSON, hasFeedKeys := parseFeedOwnership(raw)
+		if !validJSON {
+			// Truncated or syntactically broken JSON (including truncated to just "{" or empty):
+			// fail closed unless this file was previously identified strictly as another project's feed.
+			if knownForThis || !knownForOther || looksLikeProjectFeed(raw, name, id) {
+				protectRemembered()
+				rawSum := sha256.Sum256(raw)
+				fmt.Fprintf(h, "corrupt:%s:%x\n", name, rawSum)
+				if status.Err == nil {
+					status.Err = fmt.Errorf("更新清单 %s 内容损坏或被截断，为防止误清理已发布安装包已暂停清理", name)
+				}
+			}
+			return
+		}
 		if !primary {
-			if !looksLikeProjectFeed(raw, name, id) {
+			if parsedID != "" && !strings.EqualFold(parsedID, id) {
+				if !knownForThis {
+					recordKnown(name, parsedID, parsedFile)
+					return
+				}
+				// Previously owned by this project and modified to another ID -> fall through to block.
+			} else if parsedID == "" && !knownForThis && !hasFeedKeys && !looksLikeProjectFeed(raw, name, id) {
+				// Valid unrelated JSON object without feed fields and never associated with this project.
 				return
 			}
+		}
+
+		if primary || strings.EqualFold(parsedID, id) {
+			recordKnown(name, id, parsedFile)
 		}
 		rawSum := sha256.Sum256(raw)
 		d, pubKey, vErr := update.PublishedRelease(key, path, id)
 		if vErr != nil {
+			protectRemembered()
+			protectFile(parsedFile)
 			fmt.Fprintf(h, "unverified:%s:%x\n", name, rawSum)
 			if status.Err == nil {
 				status.Err = fmt.Errorf("更新清单 %s 无法验证（%v），为防止误清理已发布安装包已暂停清理", name, vErr)
 			}
 			return
 		}
+		recordKnown(name, id, d.Entry.File)
 		fmt.Fprintf(h, "valid:%s:%x:%s:%s\n", name, rawSum, d.Entry.File, d.Entry.Version)
-		protected[d.Entry.File] = true
-		protectedFolded[foldFilename(d.Entry.File)] = true
-		if refInfo, err := os.Lstat(filepath.Join(output, d.Entry.File)); err == nil {
-			protectedInfos = append(protectedInfos, refInfo)
-		}
+		protectFile(d.Entry.File)
 		if primary || status.Pub == nil {
 			status.Pub = &publication{d.Entry.File, d.Entry.Version, pubKey, name}
 		}
@@ -214,6 +370,9 @@ func inspectPublication(home, output, id string) publicationStatus {
 		for _, name := range others {
 			checkFile(filepath.Join(output, name), name, false)
 		}
+	}
+	if knownDirty {
+		saveKnownManifests(home, known)
 	}
 
 	status.Protected = protected

@@ -19,147 +19,23 @@ var (
 	stmtInsert        = regexp.MustCompile(`(?i)^\s*(?:insert\s+(?:(?:ignore|or\s+(?:abort|fail|ignore|replace|rollback))?\s+)?|replace\s+)into\b`)
 )
 
-type sqlTok struct {
-	upper  string
-	quoted bool
-	depth  int
-}
-
-func tokenizeSQLStmt(stmt string) []sqlTok {
-	var toks []sqlTok
-	depth := 0
-	for i := 0; i < len(stmt); {
-		c := stmt[i]
-		if c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\f' || c == '\v' {
-			i++
-			continue
-		}
-		if c == '(' {
-			toks = append(toks, sqlTok{upper: "(", depth: depth})
-			depth++
-			i++
-			continue
-		}
-		if c == ')' {
-			if depth > 0 {
-				depth--
-			}
-			toks = append(toks, sqlTok{upper: ")", depth: depth})
-			i++
-			continue
-		}
-		if c == '\'' || c == '"' || c == '`' {
-			q := c
-			i++
-			for i < len(stmt) {
-				if stmt[i] == q {
-					if i+1 < len(stmt) && stmt[i+1] == q {
-						i += 2
-						continue
-					}
-					i++
-					break
-				}
-				i++
-			}
-			toks = append(toks, sqlTok{quoted: true, depth: depth})
-			continue
-		}
-		if c == '[' {
-			i++
-			for i < len(stmt) && stmt[i] != ']' {
-				i++
-			}
-			if i < len(stmt) {
-				i++
-			}
-			toks = append(toks, sqlTok{quoted: true, depth: depth})
-			continue
-		}
-		if isSQLIdentByte(c) {
-			start := i
-			i++
-			for i < len(stmt) && isSQLIdentByte(stmt[i]) {
-				i++
-			}
-			toks = append(toks, sqlTok{upper: strings.ToUpper(stmt[start:i]), depth: depth})
-			continue
-		}
-		toks = append(toks, sqlTok{upper: stmt[i : i+1], depth: depth})
-		i++
-	}
-	return toks
-}
-
-func isSQLNumericLiteral(s string) bool {
-	if s == "" {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		if s[i] < '0' || s[i] > '9' {
-			return false
-		}
-	}
-	return true
-}
-
-func isAlwaysTruePredicate(pred []sqlTok) bool {
-	for len(pred) >= 2 && !pred[0].quoted && pred[0].upper == "(" && !pred[len(pred)-1].quoted && pred[len(pred)-1].upper == ")" {
-		base := pred[0].depth
-		matched := true
-		for i := 1; i < len(pred)-1; i++ {
-			if pred[i].depth <= base {
-				matched = false
-				break
-			}
-		}
-		if !matched {
-			break
-		}
-		pred = pred[1 : len(pred)-1]
-	}
-	if len(pred) == 1 && !pred[0].quoted && (pred[0].upper == "TRUE" || (isSQLNumericLiteral(pred[0].upper) && strings.TrimLeft(pred[0].upper, "0") != "")) {
-		return true
-	}
-	if len(pred) == 3 && !pred[0].quoted && !pred[1].quoted && !pred[2].quoted &&
-		pred[1].upper == "=" && pred[0].upper == pred[2].upper && isSQLNumericLiteral(pred[0].upper) {
-		return true
-	}
-	return false
-}
-
-func skipParenGroup(toks []sqlTok, i int) int {
-	if i >= len(toks) || toks[i].quoted || toks[i].upper != "(" {
-		return i
-	}
-	base := toks[i].depth
-	i++
-	for i < len(toks) {
-		if !toks[i].quoted && toks[i].upper == ")" && toks[i].depth == base {
-			return i + 1
-		}
-		i++
-	}
-	return i
-}
-
 // isUnconditionalDelete reports whether a comment-stripped, string-blanked top-level SQL
 // statement is a DELETE (including WITH ... DELETE, PostgreSQL data-modifying CTEs like
 // WITH gone AS (DELETE FROM t RETURNING id) INSERT ..., and EXPLAIN ANALYZE DELETE ...)
 // that clears an entire table without a filtering WHERE condition (or with a trivial tautology).
-func isUnconditionalDelete(stmt string) bool {
+func isUnconditionalDelete(stmt, dbKind string) bool {
 	toks := tokenizeSQLStmt(stmt)
-	return isUnconditionalDeleteTokens(toks, 0)
+	return isUnconditionalDeleteTokens(toks, 0, normalizeDBKind(dbKind))
 }
 
-func isUnconditionalDeleteTokens(toks []sqlTok, baseDepth int) bool {
+func isUnconditionalDeleteTokens(toks []sqlTok, baseDepth int, dbKind string) bool {
 	// Trim outer wrapping parentheses when a full subquery/statement is parenthesized.
-	for len(toks) >= 2 && !toks[0].quoted && toks[0].depth == baseDepth && toks[0].upper == "(" &&
-		!toks[len(toks)-1].quoted && toks[len(toks)-1].depth == baseDepth && toks[len(toks)-1].upper == ")" {
-		if skipParenGroup(toks, 0) != len(toks) {
+	for len(toks) >= 2 && !toks[0].quoted && toks[0].depth == baseDepth && toks[0].upper == "(" {
+		innerStart, innerEnd, end, closed := parenGroupRange(toks, 0)
+		if !closed || end != len(toks) {
 			break
 		}
-		toks = toks[1 : len(toks)-1]
+		toks = toks[innerStart:innerEnd]
 		baseDepth++
 	}
 	if len(toks) == 0 {
@@ -171,12 +47,15 @@ func isUnconditionalDeleteTokens(toks []sqlTok, baseDepth int) bool {
 		i := 1
 		executes := false
 		if i < len(toks) && !toks[i].quoted && toks[i].depth == baseDepth && toks[i].upper == "(" {
-			end := skipParenGroup(toks, i)
-			for k := i + 1; k < end-1; k++ {
+			innerStart, innerEnd, end, closed := parenGroupRange(toks, i)
+			if !closed {
+				return false
+			}
+			for k := innerStart; k < innerEnd; k++ {
 				if !toks[k].quoted && (toks[k].upper == "ANALYZE" || toks[k].upper == "ANALYSE") {
 					executes = true
 					// EXPLAIN (ANALYZE FALSE) does not execute.
-					if k+1 < end-1 && !toks[k+1].quoted && (toks[k+1].upper == "FALSE" || toks[k+1].upper == "OFF" || toks[k+1].upper == "0") {
+					if k+1 < innerEnd && !toks[k+1].quoted && (toks[k+1].upper == "FALSE" || toks[k+1].upper == "OFF" || toks[k+1].upper == "0") {
 						executes = false
 					}
 				}
@@ -205,7 +84,7 @@ func isUnconditionalDeleteTokens(toks []sqlTok, baseDepth int) bool {
 		}
 	explainDone:
 		if executes && i < len(toks) {
-			return isUnconditionalDeleteTokens(toks[i:], baseDepth)
+			return isUnconditionalDeleteTokens(toks[i:], baseDepth, dbKind)
 		}
 		return false
 	}
@@ -218,7 +97,11 @@ func isUnconditionalDeleteTokens(toks []sqlTok, baseDepth int) bool {
 		for i < len(toks) {
 			i++ // CTE name
 			if i < len(toks) && !toks[i].quoted && toks[i].depth == baseDepth && toks[i].upper == "(" {
-				i = skipParenGroup(toks, i)
+				_, _, end, closed := parenGroupRange(toks, i)
+				if !closed {
+					return false
+				}
+				i = end
 			}
 			if i >= len(toks) || toks[i].quoted || toks[i].depth != baseDepth || toks[i].upper != "AS" {
 				return false
@@ -233,9 +116,12 @@ func isUnconditionalDeleteTokens(toks []sqlTok, baseDepth int) bool {
 			if i >= len(toks) || toks[i].quoted || toks[i].depth != baseDepth || toks[i].upper != "(" {
 				return false
 			}
-			bodyEnd := skipParenGroup(toks, i)
-			if bodyEnd > i+2 {
-				if isUnconditionalDeleteTokens(toks[i+1:bodyEnd-1], baseDepth+1) {
+			innerStart, innerEnd, bodyEnd, closed := parenGroupRange(toks, i)
+			if !closed {
+				return false
+			}
+			if innerEnd > innerStart {
+				if isUnconditionalDeleteTokens(toks[innerStart:innerEnd], baseDepth+1, dbKind) {
 					return true
 				}
 			}
@@ -247,7 +133,7 @@ func isUnconditionalDeleteTokens(toks []sqlTok, baseDepth int) bool {
 			break
 		}
 		if i < len(toks) {
-			return isUnconditionalDeleteTokens(toks[i:], baseDepth)
+			return isUnconditionalDeleteTokens(toks[i:], baseDepth, dbKind)
 		}
 		return false
 	}
@@ -277,11 +163,11 @@ func isUnconditionalDeleteTokens(toks []sqlTok, baseDepth int) bool {
 			break
 		}
 	}
-	return isAlwaysTruePredicate(toks[whereIdx+1 : end])
+	return isAlwaysTruePredicate(toks[whereIdx+1:end], dbKind)
 }
 
-func isDestructiveSQL(stmt string) bool {
-	return stmtDrop.MatchString(stmt) || isUnconditionalDelete(stmt)
+func isDestructiveSQL(stmt, dbKind string) bool {
+	return stmtDrop.MatchString(stmt) || isUnconditionalDelete(stmt, dbKind)
 }
 
 func consumeSQLKeyword(s, kw string) (string, bool) {
@@ -1070,7 +956,7 @@ func (p *Project) findSQL(root string, r *os.Root, o Choices, hints string) {
 				p.fail("SQL_IMPORT", v.Name, "不支持的客户端命令或同行 SOURCE，请将 SOURCE 单独成行")
 				return
 			}
-			if isDestructiveSQL(stmt) {
+			if isDestructiveSQL(stmt, p.DBKind) {
 				destructive = true
 			}
 			if target := matchDBStmt(stmt, p.DBKind); target != "" {

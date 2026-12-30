@@ -10,6 +10,7 @@ import (
 	"runcask/internal/detect"
 	"runcask/internal/release"
 	"runcask/internal/update"
+	"strings"
 	"testing"
 )
 
@@ -571,10 +572,14 @@ func TestRetireProtectsLiveCLIPublishedManifest(t *testing.T) {
 	if err := s.retire(t.Context(), retireConfirm{Targets: []retireTarget{{Name: "v1.1-old.exe", Kind: "tracked_export"}}}); err == nil {
 		t.Fatal("retire proceeded on exports despite unsigned custom manifest")
 	}
-	// 4b. Truncated custom JSON manifest AND wrong-type Signature must also pause export retirement!
+	// 4b. Truncated custom JSON manifest (tail OR head-only), wrong-type Signature,
+	// oversized (> 64 KiB), and unreadable (chmod 000) custom manifests must ALL pause export retirement!
 	for _, badBody := range []string{
 		`{"Entry":{"ID":"C2C","Version":"1.1.0","File":"v1.1-old.exe"`,
 		`{"Entry":{"ID":"C2C","Version":"1.1.0","File":"v1.1-old.exe"},"Signature":12345}`,
+		`{"Entry":{`,
+		`{`,
+		``,
 	} {
 		if err := os.WriteFile(customFeed, []byte(badBody), 0600); err != nil {
 			t.Fatal(err)
@@ -583,13 +588,122 @@ func TestRetireProtectsLiveCLIPublishedManifest(t *testing.T) {
 			t.Fatal(err)
 		}
 		if s.v.PublicationError == "" {
-			t.Fatalf("expected PublicationError for malformed custom manifest: %s", badBody)
+			t.Fatalf("expected PublicationError for malformed custom manifest: %q", badBody)
 		}
 		if err := s.retire(t.Context(), retireConfirm{Targets: []retireTarget{{Name: "v1.1-old.exe", Kind: "tracked_export"}}}); err == nil {
-			t.Fatalf("retire proceeded on exports despite malformed custom manifest: %s", badBody)
+			t.Fatalf("retire proceeded on exports despite malformed custom manifest: %q", badBody)
 		}
 	}
+
+	// 4c. Oversized (> 64 KiB) custom manifest must pause export retirement!
+	oversized := `{"Entry":{"ID":"C2C","Version":"1.1.0","File":"v1.1-old.exe"},"Pad":"` + strings.Repeat("x", 70000) + `"}`
+	if err := os.WriteFile(customFeed, []byte(oversized), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.dispatch(request{Action: "refresh", Project: p.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if s.v.PublicationError == "" {
+		t.Fatal("expected PublicationError for oversized >64KiB custom manifest")
+	}
+	if err := s.retire(t.Context(), retireConfirm{Targets: []retireTarget{{Name: "v1.1-old.exe", Kind: "tracked_export"}}}); err == nil {
+		t.Fatal("retire proceeded on exports despite oversized custom manifest")
+	}
+
+	// 4d. Unreadable (chmod 000) custom manifest must pause export retirement!
+	if err := os.WriteFile(customFeed, []byte(`{"Entry":{"ID":"C2C","Version":"1.1.0","File":"v1.1-old.exe"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(customFeed, 0000); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.dispatch(request{Action: "refresh", Project: p.ID}); err != nil {
+		_ = os.Chmod(customFeed, 0600)
+		t.Fatal(err)
+	}
+	unreadableErr := s.v.PublicationError
+	retireUnreadableErr := s.retire(t.Context(), retireConfirm{Targets: []retireTarget{{Name: "v1.1-old.exe", Kind: "tracked_export"}}})
+	_ = os.Chmod(customFeed, 0600)
+	if unreadableErr == "" {
+		t.Fatal("expected PublicationError for unreadable custom manifest")
+	}
+	if retireUnreadableErr == nil {
+		t.Fatal("retire proceeded on exports despite unreadable custom manifest")
+	}
+
+	// 4e. Previously recognized custom manifest truncated to head-only must remain tracked
+	// in known-manifests.json and keep both PublicationError and file protection active!
 	if err := os.Remove(customFeed); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := update.PublishFeed(t.Context(), key, filepath.Join(s.output, "v1.1-old.exe"), customFeed, p.ID, p.Exports[3].Digest); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.dispatch(request{Action: "refresh", Project: p.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if s.v.Publication == nil || s.v.Publication.File != "v1.1-old.exe" {
+		t.Fatalf("expected valid custom manifest to be recognized, got %+v", s.v.Publication)
+	}
+	if err := os.WriteFile(customFeed, []byte(`{"Entry":`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.dispatch(request{Action: "refresh", Project: p.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if s.v.PublicationError == "" || !s.pubStatus.protects(s.output, "v1.1-old.exe") {
+		t.Fatalf("expected known custom manifest protection to survive head truncation: err=%q protected=%v", s.v.PublicationError, s.pubStatus.Protected)
+	}
+	if err := os.Remove(customFeed); err != nil {
+		t.Fatal(err)
+	}
+
+	// 4f. Another project's valid update manifest must NOT block this project's export checks!
+	otherFeed := filepath.Join(s.output, "other-project.json")
+	if err := os.WriteFile(otherFeed, []byte(`{"Entry":{"ID":"p-9999999999999999","Version":"1.0.0","File":"Other.exe"},"Signature":"abc"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.dispatch(request{Action: "refresh", Project: p.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if s.v.PublicationError != "" {
+		t.Fatalf("another project's manifest falsely blocked current project: %q", s.v.PublicationError)
+	}
+	if err := os.Remove(otherFeed); err != nil {
+		t.Fatal(err)
+	}
+
+	// 4g. Codex v1.5.6 crash reproducer: corrupt / "null" known-manifests.json must NEVER panic,
+	// must allow Studio refresh/startup normally, preserve the corrupt file, and pause export retirement!
+	kmPath := knownManifestsPath(s.home)
+	if err := os.MkdirAll(filepath.Dir(kmPath), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := update.PublishFeed(t.Context(), key, filepath.Join(s.output, "v1.1-old.exe"), feed, p.ID, p.Exports[3].Digest); err != nil {
+		t.Fatal(err)
+	}
+	for _, corruptBody := range []string{"null\n", "{broken", "[]"} {
+		if err := os.WriteFile(kmPath, []byte(corruptBody), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.dispatch(request{Action: "refresh", Project: p.ID}); err != nil {
+			t.Fatalf("refresh failed on corrupt known-manifests.json (%q): %v", corruptBody, err)
+		}
+		if s.v.PublicationError == "" {
+			t.Fatalf("expected PublicationError for corrupt known-manifests.json (%q)", corruptBody)
+		}
+		if err := s.retire(t.Context(), retireConfirm{Targets: []retireTarget{{Name: "v1.0-oldest.exe", Kind: "tracked_export"}}}); err == nil {
+			t.Fatalf("retire proceeded despite corrupt known-manifests.json (%q)", corruptBody)
+		}
+		// Corrupt file must be preserved untouched (not silently overwritten).
+		if got, err := os.ReadFile(kmPath); err != nil || string(got) != corruptBody {
+			t.Fatalf("corrupt known-manifests.json was overwritten: got %q err=%v", got, err)
+		}
+	}
+	if err := os.Remove(kmPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(feed); err != nil {
 		t.Fatal(err)
 	}
 

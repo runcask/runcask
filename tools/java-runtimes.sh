@@ -12,21 +12,40 @@ dir="${P2A_RUNTIMES:-$default_dir}"
 mkdir -p "$dir"
 tmp=$(mktemp -d "$dir/.fetch.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
+backup_existing() {
+  local target="$1"
+  local stamp backup n=0
+  stamp=$(date +%Y%m%d-%H%M%S)
+  backup="${target}.corrupt-${stamp}-$$"
+  while [ -e "$backup" ] || [ -L "$backup" ]; do
+    n=$((n + 1))
+    backup="${target}.corrupt-${stamp}-$$-${n}"
+  done
+  mv -n "$target" "$backup"
+  test ! -e "$target" && test ! -L "$target"
+  echo "已备份异常文件到 $backup"
+}
 fetch() {
   local file="$1" sha="$2" name="$3"
   if [ -n "$requested" ] && [ "$name" != "$requested" ]; then return; fi
   local target="$dir/$name"
-  if [ -e "$target" ]; then
-    if [ -d "$target" ] && [ -x "$target/bin/javac" ] && [ "$(cat "$target/.distribution-sha256")" = "$sha" ]; then return; fi
-    if [ -f "$target" ] && [ "$(shasum -a 256 "$target" | cut -d' ' -f1)" = "$sha" ]; then return; fi
-    echo "已有不同版本，请保留并检查 $target" >&2
-    return 1
+  local had_corrupt=0
+  if [ -e "$target" ] || [ -L "$target" ]; then
+    if [ -d "$target" ] && [ ! -L "$target" ] && [ -x "$target/bin/javac" ] && [ -f "$target/.distribution-sha256" ] && [ "$(cat "$target/.distribution-sha256")" = "$sha" ]; then return; fi
+    if [ -f "$target" ] && [ ! -L "$target" ] && [ "$(shasum -a 256 "$target" | cut -d' ' -f1)" = "$sha" ]; then return; fi
+    if [ "${P2A_BACKUP_CORRUPT:-0}" != "1" ]; then
+      echo "已有不同版本，请保留并检查 $target" >&2
+      return 1
+    fi
+    had_corrupt=1
   fi
   echo "准备 $name"
   curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --max-time 300 "https://cdn.azul.com/zulu/bin/$file" -o "$tmp/$file"
   test "$(shasum -a 256 "$tmp/$file" | cut -d' ' -f1)" = "$sha"
   case "$name" in
-    *.zip) ln "$tmp/$file" "$target" ;;
+    *.zip)
+      if [ "$had_corrupt" -eq 1 ]; then backup_existing "$target"; fi
+      ln "$tmp/$file" "$target" ;;
     *) mkdir "$tmp/$name"
        tar -xzf "$tmp/$file" -C "$tmp/$name"
        javac=$(find "$tmp/$name" -type f -path '*/Contents/Home/bin/javac' -print -quit)
@@ -34,6 +53,7 @@ fetch() {
        home=$(dirname "$(dirname "$javac")")
        echo "$sha" > "$home/.distribution-sha256"
        "$home/bin/java" -version
+       if [ "$had_corrupt" -eq 1 ]; then backup_existing "$target"; fi
        test ! -e "$target"
        mv "$home" "$target" ;;
   esac

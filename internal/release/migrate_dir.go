@@ -41,13 +41,14 @@ type RootPlan struct {
 }
 
 type rootState struct {
-	exists      bool
-	hasProgram  bool
-	hasCurrent  bool
-	hasPrevious bool
-	hasBackups  bool
-	migrated    bool
-	hasOther    bool
+	exists        bool
+	hasProgram    bool
+	hasCurrent    bool
+	hasPrevious   bool
+	hasBackups    bool
+	migrated      bool
+	hasProvenance bool
+	hasOther      bool
 }
 
 func inspectRootState(dir string) (rootState, error) {
@@ -85,8 +86,10 @@ func inspectRootState(dir string) (rootState, error) {
 			if len(probe.Backups(dir)) > 0 {
 				s.hasBackups = true
 			}
-		case name == "instance.lock" || name == migrationProvenance || strings.HasPrefix(name, "migrated-current-") || strings.HasPrefix(name, "migrated-program-") || strings.HasPrefix(name, "migrated-previous-"):
-			// Benign runtime lock, migration provenance marker, or archived post-migration copy.
+		case name == migrationProvenance:
+			s.hasProvenance = true
+		case name == "instance.lock" || strings.HasPrefix(name, "migrated-current-") || strings.HasPrefix(name, "migrated-program-") || strings.HasPrefix(name, "migrated-previous-"):
+			// Benign runtime lock or archived post-migration copy.
 		case name == "studio":
 			sub, err := os.ReadDir(filepath.Join(dir, "studio"))
 			if err == nil {
@@ -112,65 +115,119 @@ func (s rootState) completedArchive() bool {
 	return s.migrated && !s.hasProgram && !s.hasCurrent && !s.hasPrevious
 }
 
-func isResumableMigration(newRoot, legacyRoot, productID string) bool {
-	if newRoot == "" || legacyRoot == "" {
-		return false
+func availableRecoveryHints(legacyRoot, newRoot string) string {
+	var hints []string
+	if legacyRoot != "" {
+		if archived, _ := filepath.Glob(filepath.Join(legacyRoot, "migrated-current-*")); len(archived) > 0 {
+			hints = append(hints, "旧目录归档数据："+strings.Join(archived, "、"))
+		}
+		if st, err := os.Lstat(filepath.Join(legacyRoot, "current")); err == nil && st.IsDir() {
+			hints = append(hints, "旧目录原数据："+filepath.Join(legacyRoot, "current"))
+		}
+		if len(probe.Backups(legacyRoot)) > 0 {
+			hints = append(hints, "旧目录备份："+filepath.Join(legacyRoot, "backups"))
+		}
 	}
-	raw, err := os.ReadFile(filepath.Join(newRoot, migrationProvenance))
+	if newRoot != "" && len(probe.Backups(newRoot)) > 0 {
+		hints = append(hints, "新目录备份："+filepath.Join(newRoot, "backups"))
+	}
+	if len(hints) == 0 {
+		return "请先人工核查新旧应用目录后再重试。"
+	}
+	return "可用恢复来源：" + strings.Join(hints, "；") + "。请先核查或从备份恢复后再重试。"
+}
+
+func verifyResumableMigration(newRoot, legacyRoot, productID string) (bool, error) {
+	if newRoot == "" {
+		return false, nil
+	}
+	provPath := filepath.Join(newRoot, migrationProvenance)
+	raw, err := os.ReadFile(provPath)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	hints := availableRecoveryHints(legacyRoot, newRoot)
 	if err != nil {
-		return false
+		return false, fmt.Errorf("上次迁移未完成且无法读取迁移记录（%s），已停止自动恢复。%s", provPath, hints)
 	}
 	var meta migrationMeta
 	if json.Unmarshal(raw, &meta) != nil || meta.ProductID != productID {
-		return false
+		return false, fmt.Errorf("上次迁移未完成且迁移记录异常或项目标识不匹配，已停止自动恢复。%s", hints)
 	}
-	if filepath.Clean(meta.LegacyRoot) != filepath.Clean(legacyRoot) {
-		return false
+	if legacyRoot == "" || filepath.Clean(meta.LegacyRoot) != filepath.Clean(legacyRoot) {
+		return false, fmt.Errorf("上次迁移未完成且旧目录路径与迁移记录不一致（%s），已停止自动恢复。%s", meta.LegacyRoot, hints)
 	}
 	// Verify newRoot/program is intact and matches productID.
 	newProg := filepath.Join(newRoot, "program")
 	prod, err := InstalledProduct(newProg)
 	if err != nil || prod.ID != productID {
-		return false
+		return false, fmt.Errorf("上次迁移未完成且新目录程序不完整，已停止自动恢复。%s", hints)
 	}
 	expectedSum, err := os.ReadFile(filepath.Join(newProg, receipt))
 	if err != nil {
-		return false
+		return false, fmt.Errorf("上次迁移未完成且新目录程序校验记录缺失，已停止自动恢复。%s", hints)
 	}
 	if actualSum, err := programDigest(newProg); err != nil || actualSum != string(expectedSum) {
-		return false
+		return false, fmt.Errorf("上次迁移未完成且新目录程序已发生变化，已停止自动恢复。%s", hints)
 	}
-	// Cryptographically prove neither legacyRoot nor newRoot diverged after the interrupted step-6 archival.
-	if st, err := os.Lstat(filepath.Join(legacyRoot, "current")); err == nil && st.IsDir() {
-		if meta.CurrentDigest == "" {
-			return false
+
+	// Independently verify newRoot/current whenever CurrentDigest is recorded,
+	// even if legacyRoot/current has already been renamed to migrated-current-*.
+	newCurPath := filepath.Join(newRoot, "current")
+	legCurPath := filepath.Join(legacyRoot, "current")
+	if meta.CurrentDigest != "" {
+		st, err := os.Lstat(newCurPath)
+		if err != nil || !st.IsDir() {
+			return false, fmt.Errorf("上次迁移未完成且新目录数据目录缺失（%s），已停止自动恢复。%s", newCurPath, hints)
 		}
-		legSum, err := hashMigrationTree(filepath.Join(legacyRoot, "current"), nil)
-		if err != nil || legSum != meta.CurrentDigest {
-			return false
-		}
-		newSum, err := hashMigrationTree(filepath.Join(newRoot, "current"), nil)
+		newSum, err := hashMigrationTree(newCurPath, nil)
 		if err != nil || newSum != meta.CurrentDigest {
-			return false
+			return false, fmt.Errorf("上次迁移未完成且新目录数据内容与迁移记录不一致（%s），已停止自动恢复。%s", newCurPath, hints)
 		}
-	} else if err != nil && !os.IsNotExist(err) {
-		return false
+		if lst, lerr := os.Lstat(legCurPath); lerr == nil {
+			if !lst.IsDir() {
+				return false, fmt.Errorf("上次迁移未完成且旧目录数据路径异常（%s），已停止自动恢复。%s", legCurPath, hints)
+			}
+			legSum, err := hashMigrationTree(legCurPath, nil)
+			if err != nil || legSum != meta.CurrentDigest {
+				return false, fmt.Errorf("上次迁移未完成且旧目录数据内容已发生变化（%s），已停止自动恢复。%s", legCurPath, hints)
+			}
+		} else if !os.IsNotExist(lerr) {
+			return false, fmt.Errorf("上次迁移未完成且无法检查旧目录数据（%s），已停止自动恢复。%s", legCurPath, hints)
+		}
+	} else {
+		if _, err := os.Lstat(newCurPath); !os.IsNotExist(err) {
+			return false, fmt.Errorf("上次迁移未完成但新目录出现了未登记的数据目录（%s），已停止自动恢复。%s", newCurPath, hints)
+		}
+		if _, err := os.Lstat(legCurPath); !os.IsNotExist(err) {
+			return false, fmt.Errorf("上次迁移未完成但旧目录出现了未登记的数据目录（%s），已停止自动恢复。%s", legCurPath, hints)
+		}
 	}
+
+	// Independently verify backups in both newRoot and legacyRoot whenever BackupsDigest is recorded.
+	newBakPath := filepath.Join(newRoot, "backups")
+	legBakPath := filepath.Join(legacyRoot, "backups")
 	if meta.BackupsDigest != "" {
-		if st, err := os.Lstat(filepath.Join(legacyRoot, "backups")); err == nil && st.IsDir() {
-			legSum, err := hashMigrationTree(filepath.Join(legacyRoot, "backups"), nil)
-			if err != nil || legSum != meta.BackupsDigest {
-				return false
-			}
-			newSum, err := hashMigrationTree(filepath.Join(newRoot, "backups"), nil)
-			if err != nil || newSum != meta.BackupsDigest {
-				return false
-			}
-		} else {
-			return false
+		st, err := os.Lstat(newBakPath)
+		if err != nil || !st.IsDir() {
+			return false, fmt.Errorf("上次迁移未完成且新目录备份目录缺失（%s），已停止自动恢复。%s", newBakPath, hints)
 		}
+		newSum, err := hashMigrationTree(newBakPath, nil)
+		if err != nil || newSum != meta.BackupsDigest {
+			return false, fmt.Errorf("上次迁移未完成且新目录备份与迁移记录不一致（%s），已停止自动恢复。%s", newBakPath, hints)
+		}
+		lst, lerr := os.Lstat(legBakPath)
+		if lerr != nil || !lst.IsDir() {
+			return false, fmt.Errorf("上次迁移未完成且旧目录备份缺失（%s），已停止自动恢复。%s", legBakPath, hints)
+		}
+		legSum, err := hashMigrationTree(legBakPath, nil)
+		if err != nil || legSum != meta.BackupsDigest {
+			return false, fmt.Errorf("上次迁移未完成且旧目录备份与迁移记录不一致（%s），已停止自动恢复。%s", legBakPath, hints)
+		}
+	} else if len(probe.Backups(newRoot)) > 0 || len(probe.Backups(legacyRoot)) > 0 {
+		return false, fmt.Errorf("上次迁移未完成且出现了未登记的备份文件，已停止自动恢复。%s", hints)
 	}
-	return true
+	return true, nil
 }
 
 // InspectRoots examines both the current Runcask root and legacy Project2App root
@@ -215,11 +272,15 @@ func InspectRoots(newRoot, legacyRoot string, p Product) (RootPlan, error) {
 		}
 	}
 
-	newActive := newState.hasProgram || newState.hasData() || newState.hasOther
-	legacyActive := !legacyCompleted && (legacyState.hasProgram || legacyState.hasData())
-
-	if newActive && legacyActive {
-		if newState.hasProgram && isResumableMigration(newRoot, legacyRoot, p.ID) {
+	// If an interrupted migration provenance marker is present in newRoot, ALWAYS verify
+	// newRoot data integrity against the recorded digests before allowing resume or upgrade,
+	// even when legacyRoot/current was already archived or legacyRoot/program already removed.
+	if newState.hasProvenance {
+		resumable, vErr := verifyResumableMigration(newRoot, legacyRoot, p.ID)
+		if vErr != nil {
+			return RootPlan{}, vErr
+		}
+		if resumable {
 			return RootPlan{
 				NewInstalled:  true,
 				NewHasData:    newState.hasData(),
@@ -228,6 +289,12 @@ func InspectRoots(newRoot, legacyRoot string, p Product) (RootPlan, error) {
 				Previous:      newProd,
 			}, nil
 		}
+	}
+
+	newActive := newState.hasProgram || newState.hasData() || newState.hasOther
+	legacyActive := !legacyCompleted && (legacyState.hasProgram || legacyState.hasData())
+
+	if newActive && legacyActive {
 		return RootPlan{}, fmt.Errorf("检测到新旧两个应用目录同时存在数据或程序（%s 与 %s），为防止覆盖已有业务数据，已停止自动迁移。请先备份并手工整理后再重试", legacyRoot, newRoot)
 	}
 
@@ -557,7 +624,9 @@ func InstallWithMigration(src, newRoot, legacyRoot string) error {
 	if err := finalizeLegacyRoot(legacyRoot, newRoot, pkg); err != nil {
 		return fmt.Errorf("新目录已准备就绪（%s），但旧目录归档未完成，请关闭占用旧目录的程序后重试：%w", newRoot, err)
 	}
-	_ = os.Remove(filepath.Join(newRoot, migrationProvenance))
+	if err := os.Remove(filepath.Join(newRoot, migrationProvenance)); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("清理迁移过程标记失败，请检查目录权限后重试：%w", err)
+	}
 	return nil
 }
 
@@ -582,13 +651,25 @@ func resumeInterruptedMigration(newRoot, legacyRoot string, pkg Product) error {
 		return err
 	}
 	defer newUnlock()
-	if !isResumableMigration(newRoot, legacyRoot, pkg.ID) {
+	resumable, vErr := verifyResumableMigration(newRoot, legacyRoot, pkg.ID)
+	if vErr != nil {
+		return vErr
+	}
+	if !resumable {
 		return fmt.Errorf("检测到新旧两个应用目录同时存在数据或程序（%s 与 %s），且数据已不再一致，已停止自动恢复", legacyRoot, newRoot)
 	}
-	if err := finalizeLegacyRoot(legacyRoot, newRoot, pkg); err != nil {
-		return fmt.Errorf("继续完成旧目录归档失败：%w", err)
+	legacyState, err := inspectRootState(legacyRoot)
+	if err != nil {
+		return err
 	}
-	_ = os.Remove(filepath.Join(newRoot, migrationProvenance))
+	if !legacyState.completedArchive() {
+		if err := finalizeLegacyRoot(legacyRoot, newRoot, pkg); err != nil {
+			return fmt.Errorf("继续完成旧目录归档失败：%w", err)
+		}
+	}
+	if err := os.Remove(filepath.Join(newRoot, migrationProvenance)); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("清理迁移过程标记失败，请检查目录权限后重试：%w", err)
+	}
 	return nil
 }
 

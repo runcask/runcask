@@ -16,7 +16,7 @@ def run(*args):
     subprocess.run([str(a) for a in args], check=True)
 
 
-def create(destination, local, identity, profile):
+def create(destination, local, identity, profile, compat_154=False):
     run("python3", "-B", BASE / "tools/check-runtimes.py")
     output = destination.resolve()
     checksum = output.with_name(output.name + ".sha256")
@@ -38,7 +38,9 @@ def create(destination, local, identity, profile):
                 raise SystemExit("Mac 界面与工作台版本不同，请先重新构建")
         (root / "distribution.version").write_text(version + "\n", encoding="ascii")
         files = ["bin/studio", "bin/pack", "bin/runcask", "bin/studio.exe", "bin/setup-stub.exe",
-                 "tools/java-runtimes.sh", "tools/portable.sh", "tools/windows-deps.sh", "PORTABLE.md"]
+                 "tools/java-runtimes.sh", "tools/portable.sh", "PORTABLE.md"]
+        if not compat_154:
+            files.append("tools/windows-deps.sh")
         for component in ["jre.zip", "mysql.zip", "dotnet.zip", "win-x64-based-readytorun.zip"]:
             files.append("Windows-C2C/deps/" + component)
         for name in files:
@@ -47,6 +49,15 @@ def create(destination, local, identity, profile):
                 raise SystemExit("缺少常规文件 " + name)
             (root / name).parent.mkdir(exist_ok=True, parents=True)
             shutil.copy2(source, root / name)
+        if compat_154:
+            # Keep the 1.5.4 fixed 17-entry top-level manifest layout while still shipping
+            # windows-deps.sh sealed inside Runcask.app/Contents/Resources/ for one-click repair.
+            dep_script = BASE / "tools/windows-deps.sh"
+            if dep_script.is_symlink() or not dep_script.is_file():
+                raise SystemExit("缺少常规文件 tools/windows-deps.sh")
+            res_target = app / "Contents/Resources/windows-deps.sh"
+            res_target.parent.mkdir(exist_ok=True, parents=True)
+            shutil.copy2(dep_script, res_target)
         for project in ["gradle-shop", "service-group"]:
             for src in (BASE / "examples" / project).rglob("*"):
                 relative = src.relative_to(BASE)
@@ -108,5 +119,6 @@ if __name__ == "__main__":
     choice.add_argument("--local", action="store_true", help="仅作本地测试，使用临时签名")
     choice.add_argument("--identity", help="钥匙串中的 Developer ID Application 身份")
     cli.add_argument("--notarize", metavar="KEYCHAIN_PROFILE", help="明确提交到 Apple 公证服务")
+    cli.add_argument("--compat-154", action="store_true", help="生成兼容 Runcask 1.5.4 旧更新器清单布局的过渡分发包")
     args = cli.parse_args()
-    create(args.destination, args.local, args.identity, args.notarize)
+    create(args.destination, args.local, args.identity, args.notarize, args.compat_154)

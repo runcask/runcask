@@ -19,13 +19,28 @@ fetch() {
  fi
  test "$(shasum -a 256 "$path" | cut -d' ' -f1)" = "$sum" || { echo '校验失败，保留原文件' >&2; exit 1; }
 }
+backup_existing() {
+ local target="$1"
+ local stamp backup n=0
+ stamp=$(date +%Y%m%d-%H%M%S)
+ backup="${target}.corrupt-${stamp}-$$"
+ while [ -e "$backup" ] || [ -L "$backup" ]; do
+  n=$((n + 1))
+  backup="${target}.corrupt-${stamp}-$$-${n}"
+ done
+ mv -n "$target" "$backup"
+ test ! -e "$target" && test ! -L "$target"
+ echo "已备份异常文件到 $backup"
+}
 jar() {
- local file="${1##*/}.jar" sum="$2"
- if [ -e "$dir/$file" ]; then
-   test "$(shasum -a 256 "$dir/$file" | cut -d' ' -f1)" = "$sum" || exit 1
-   return
+ local file="${1##*/}.jar" sum="$2" had_corrupt=0
+ if [ -e "$dir/$file" ] || [ -L "$dir/$file" ]; then
+   if [ -f "$dir/$file" ] && [ ! -L "$dir/$file" ] && [ "$(shasum -a 256 "$dir/$file" | cut -d' ' -f1)" = "$sum" ]; then return; fi
+   if [ "${P2A_BACKUP_CORRUPT:-0}" != "1" ]; then exit 1; fi
+   had_corrupt=1
  fi
  fetch "$stage/$file" "https://repo.maven.apache.org/maven2/$1.jar" "$sum"
+ if [ "$had_corrupt" -eq 1 ]; then backup_existing "$dir/$file"; fi
  ln "$stage/$file" "$dir/$file"
 }
 case "${1:-}" in
@@ -54,12 +69,28 @@ case "${1:-}" in
  "$dir/pg17/bin/postgres" --version >/dev/null
  for name in postgres initdb pg_ctl; do test -x "$dir/pg17/bin/$name"; done
  archive=pg17-windows.txz
- if [ ! -e "$dir/$archive" ];then
-  fetch "$stage/win.jar" "$base/$win/17.12.0/$win-17.12.0.jar" bebadbe868ed53adb1c12033a381e41005915205ea9fedaa2349f5467fa7016b
+ win_jar_sha=bebadbe868ed53adb1c12033a381e41005915205ea9fedaa2349f5467fa7016b
+ win_txz_sha=2456fe3f7b6a43a265b9b7220c575d2e4ef862720025d3990214e4bd02c3e1d1
+ need_win_pg=0
+ had_corrupt_pg=0
+ if [ ! -e "$dir/$archive" ] && [ ! -L "$dir/$archive" ]; then
+  need_win_pg=1
+ elif [ ! -f "$dir/$archive" ] || [ -L "$dir/$archive" ] || [ "$(shasum -a 256 "$dir/$archive" | cut -d' ' -f1)" != "$win_txz_sha" ]; then
+  if [ "${P2A_BACKUP_CORRUPT:-0}" = "1" ]; then
+   need_win_pg=1
+   had_corrupt_pg=1
+  else
+   exit 1
+  fi
+ fi
+ if [ "$need_win_pg" -eq 1 ]; then
+  fetch "$stage/win.jar" "$base/$win/17.12.0/$win-17.12.0.jar" "$win_jar_sha"
   /usr/bin/unzip -p "$stage/win.jar" '*.txz' > "$stage/$archive"
+  test "$(shasum -a 256 "$stage/$archive" | cut -d' ' -f1)" = "$win_txz_sha"
+  if [ "$had_corrupt_pg" -eq 1 ]; then backup_existing "$dir/$archive"; fi
   ln "$stage/$archive" "$dir/$archive"
  fi
- test "$(shasum -a 256 "$dir/$archive" | cut -d' ' -f1)" = 2456fe3f7b6a43a265b9b7220c575d2e4ef862720025d3990214e4bd02c3e1d1 ;;
+ test "$(shasum -a 256 "$dir/$archive" | cut -d' ' -f1)" = "$win_txz_sha" ;;
  gradle|gradle9)
  name=gradle-8.14.3
  sha=bd71102213493060956ec229d946beee57158dbd89d0e62b91bca0fa2c5f3531

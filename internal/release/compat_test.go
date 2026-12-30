@@ -506,4 +506,90 @@ func TestInstallWithMigrationRecoveryEdgeCases(t *testing.T) {
 			t.Fatal("provenance file was not cleaned up after completed archival")
 		}
 	})
+
+	// Case 5 (Codex v1.5.5 reproducers): Crash AFTER legacyRoot/current was ALREADY archived
+	// to migrated-current-*, leaving migrationProvenance in newRoot.
+	// If newRoot/current disappears OR an uploaded file inside newRoot/current changes,
+	// recovery MUST STOP and report available archived data/backups instead of reporting success!
+	t.Run("interrupted_after_legacy_current_archived_rejects_missing_or_modified_new_current", func(t *testing.T) {
+		base := t.TempDir()
+		newRoot, legacyRoot, newExe := setupLegacy(t, base, p)
+		uploadFile := filepath.Join(legacyRoot, "current", "uploads", "avatar.txt")
+		if err := os.MkdirAll(filepath.Dir(uploadFile), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(uploadFile, []byte("original-upload"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := InstallWithMigration(newExe, newRoot, legacyRoot); err != nil {
+			t.Fatal(err)
+		}
+		// Simulate crash AFTER legacyRoot/current -> migrated-current-* happened,
+		// BEFORE .migrated-to-runcask was written and BEFORE .migrated-from-project2app was removed.
+		if err := os.Remove(filepath.Join(legacyRoot, migrationReceipt)); err != nil {
+			t.Fatal(err)
+		}
+		curDigest, err := hashMigrationTree(filepath.Join(newRoot, "current"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bakDigest, err := hashMigrationTree(filepath.Join(newRoot, "backups"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		prov, _ := json.Marshal(migrationMeta{
+			LegacyRoot:    filepath.Clean(legacyRoot),
+			ProductID:     p.ID,
+			CurrentDigest: curDigest,
+			BackupsDigest: bakDigest,
+			MigratedAt:    "2026-12-30T10:00:00Z",
+		})
+		if err := os.WriteFile(filepath.Join(newRoot, migrationProvenance), prov, 0600); err != nil {
+			t.Fatal(err)
+		}
+
+		// 5a. Modify an uploaded file in newRoot/current -> MUST fail and mention recovery sources!
+		newUpload := filepath.Join(newRoot, "current", "uploads", "avatar.txt")
+		if err := os.WriteFile(newUpload, []byte("tampered-upload"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := InspectRoots(newRoot, legacyRoot, p); err == nil || !strings.Contains(err.Error(), "migrated-current-") {
+			t.Fatalf("expected InspectRoots to reject modified newRoot/current with recovery hint, got err=%v", err)
+		}
+		if err := InstallWithMigration(newExe, newRoot, legacyRoot); err == nil {
+			t.Fatal("InstallWithMigration reported success despite modified newRoot/current upload")
+		}
+
+		// 5b. Delete newRoot/current completely -> MUST fail and mention migrated-current-* / backups!
+		if err := os.WriteFile(newUpload, []byte("original-upload"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		savedNewCur := filepath.Join(base, "stashed-current")
+		if err := os.Rename(filepath.Join(newRoot, "current"), savedNewCur); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := InspectRoots(newRoot, legacyRoot, p); err == nil || !strings.Contains(err.Error(), "缺失") || !strings.Contains(err.Error(), "backups") {
+			t.Fatalf("expected InspectRoots to reject missing newRoot/current with backup hint, got err=%v", err)
+		}
+		if err := InstallWithMigration(newExe, newRoot, legacyRoot); err == nil {
+			t.Fatal("InstallWithMigration reported success despite missing newRoot/current")
+		}
+
+		// 5c. Restore intact newRoot/current -> resume MUST succeed and preserve original upload!
+		if err := os.Rename(savedNewCur, filepath.Join(newRoot, "current")); err != nil {
+			t.Fatal(err)
+		}
+		if err := InstallWithMigration(newExe, newRoot, legacyRoot); err != nil {
+			t.Fatalf("resume failed after restoring intact newRoot/current: %v", err)
+		}
+		if got, err := os.ReadFile(newUpload); err != nil || string(got) != "original-upload" {
+			t.Fatalf("upload lost or altered after resume: %q %v", got, err)
+		}
+		if _, err := os.Stat(filepath.Join(legacyRoot, migrationReceipt)); err != nil {
+			t.Fatalf("missing migration receipt after resume: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(newRoot, migrationProvenance)); !os.IsNotExist(err) {
+			t.Fatal("provenance file remained after resume")
+		}
+	})
 }

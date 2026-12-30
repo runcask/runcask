@@ -93,14 +93,20 @@ func (s *studio) initUpdates() {
 	var src update.Source
 	sourcePath := filepath.Join(u.dir, "source.json")
 	if _, err := os.Lstat(sourcePath); os.IsNotExist(err) && s.v.Mode == "builder" {
-		if inherited, ok := inheritMacUpdateSource(filepath.Dir(u.dir), filepath.Base(u.dir)); ok {
-			if writeUpdate(u.dir, "source.json", inherited) == nil {
+		if inherited, disabled, ok := inheritMacUpdateSource(filepath.Dir(u.dir), filepath.Base(u.dir)); ok {
+			if disabled {
+				_ = writeUpdate(u.dir, "source.json", storedSource{Inherited: true})
+			} else if writeUpdate(u.dir, "source.json", storedSource{Source: inherited, Inherited: true}) == nil {
 				src = inherited
 			}
 		}
 	}
-	if src.Feed == "" && (!readUpdate(u.dir, "source.json", &src) || src.Validate() != nil) {
-		return
+	if src.Feed == "" {
+		var saved storedSource
+		if !readUpdate(u.dir, "source.json", &saved) || saved.Source.Validate() != nil {
+			return
+		}
+		src = saved.Source
 	}
 	if src.Validate() != nil {
 		return
@@ -116,34 +122,112 @@ func (s *studio) initUpdates() {
 	}
 }
 
-// inheritMacUpdateSource carries over an unambiguous prior Mac distribution update
-// subscription when the user unpacks a new Runcask distribution in a different directory.
-func inheritMacUpdateSource(updatesRoot, currentName string) (update.Source, bool) {
+type storedSource struct {
+	update.Source
+	Inherited bool `json:"Inherited,omitempty"`
+}
+
+type macUpdatePreference struct {
+	Disabled  bool          `json:"disabled,omitempty"`
+	Source    update.Source `json:"source,omitempty"`
+	UpdatedAt int64         `json:"updatedAt"`
+}
+
+func saveMacUpdatePreference(updatesRoot string, pref macUpdatePreference) error {
+	pref.UpdatedAt = time.Now().UnixNano()
+	return writeUpdate(updatesRoot, "mac-preference.json", pref)
+}
+
+// inheritMacUpdateSource carries over the user's most recent explicit Mac update
+// preference when unpacking a new Runcask distribution in another directory.
+// Auto-inherited copies (Inherited: true) never override explicit user choices.
+// If updates were explicitly disabled, it stays disabled; if prior legacy directories
+// disagree on Auto, it defaults Auto to false.
+func inheritMacUpdateSource(updatesRoot, currentName string) (src update.Source, disabled bool, ok bool) {
+	var pref macUpdatePreference
+	hasPref := readUpdate(updatesRoot, "mac-preference.json", &pref) && pref.UpdatedAt > 0
+	if hasPref && !pref.Disabled && (pref.Source.Feed == "" || pref.Source.Validate() != nil) {
+		hasPref = false
+	}
+
 	entries, err := os.ReadDir(updatesRoot)
 	if err != nil {
-		return update.Source{}, false
+		if hasPref {
+			return pref.Source, pref.Disabled, true
+		}
+		return update.Source{}, false, false
 	}
+
+	// If mac-preference.json exists, ignore auto-inherited copies (Inherited: true) and only
+	// fall back if a non-inherited sibling source.json was modified noticeably later
+	// (e.g., by an older binary unaware of mac-preference.json).
+	if hasPref {
+		staleByOlderClient := false
+		for _, entry := range entries {
+			name := entry.Name()
+			if !entry.IsDir() || name == currentName || !strings.HasPrefix(name, "mac-") {
+				continue
+			}
+			var sib storedSource
+			if !readUpdate(filepath.Join(updatesRoot, name), "source.json", &sib) || sib.Inherited {
+				continue
+			}
+			if st, err := os.Lstat(filepath.Join(updatesRoot, name, "source.json")); err == nil && st.Mode().IsRegular() {
+				if st.ModTime().UnixNano() > pref.UpdatedAt+int64(time.Second) {
+					staleByOlderClient = true
+					break
+				}
+			}
+		}
+		if !staleByOlderClient {
+			return pref.Source, pref.Disabled, true
+		}
+	}
+
+	// Legacy fallback (or newer explicit edit by an older client): inspect non-inherited
+	// sibling mac-* configs, including explicitly disabled empty source.json files.
 	var chosen update.Source
 	found := false
+	sawDisabled := false
 	for _, entry := range entries {
 		name := entry.Name()
 		if !entry.IsDir() || name == currentName || !strings.HasPrefix(name, "mac-") {
 			continue
 		}
-		var cand update.Source
-		if !readUpdate(filepath.Join(updatesRoot, name), "source.json", &cand) || cand.Feed == "" || cand.Validate() != nil {
+		var saved storedSource
+		if !readUpdate(filepath.Join(updatesRoot, name), "source.json", &saved) || saved.Inherited {
+			continue
+		}
+		cand := saved.Source
+		if cand.Feed == "" && cand.Key == "" && !cand.Auto {
+			sawDisabled = true
+			continue
+		}
+		if cand.Feed == "" || cand.Validate() != nil {
 			continue
 		}
 		if !found {
 			chosen, found = cand, true
 			continue
 		}
-		// Only inherit automatically when all existing Mac subscriptions agree on feed & key.
 		if chosen.Feed != cand.Feed || chosen.Key != cand.Key {
-			return update.Source{}, false
+			return update.Source{}, false, false
+		}
+		if chosen.Auto != cand.Auto {
+			// Conflicting auto-install flags across prior directories: default Auto off.
+			chosen.Auto = false
 		}
 	}
-	return chosen, found
+	if sawDisabled {
+		return update.Source{}, true, true
+	}
+	if found {
+		return chosen, false, true
+	}
+	if hasPref {
+		return pref.Source, pref.Disabled, true
+	}
+	return update.Source{}, false, false
 }
 func (s *studio) updateAction(in request) error {
 	v := &s.v.Updates
@@ -160,8 +244,11 @@ func (s *studio) updateAction(in request) error {
 		return nil
 	}
 	if in.Action == "disableUpdates" {
-		if e := writeUpdate(u.dir, "source.json", update.Source{}); e != nil {
+		if e := writeUpdate(u.dir, "source.json", storedSource{}); e != nil {
 			return e
+		}
+		if s.v.Mode == "builder" {
+			_ = saveMacUpdatePreference(filepath.Dir(u.dir), macUpdatePreference{Disabled: true})
 		}
 		if u.cancel != nil {
 			u.cancel()
@@ -183,8 +270,11 @@ func (s *studio) updateAction(in request) error {
 		if e := src.Validate(); e != nil {
 			return e
 		}
-		if e := writeUpdate(u.dir, "source.json", src); e != nil {
+		if e := writeUpdate(u.dir, "source.json", storedSource{Source: src}); e != nil {
 			return e
+		}
+		if s.v.Mode == "builder" {
+			_ = saveMacUpdatePreference(filepath.Dir(u.dir), macUpdatePreference{Disabled: false, Source: src})
 		}
 		if src.Feed != v.Source.Feed || src.Key != v.Source.Key {
 			v.LastResult = ""

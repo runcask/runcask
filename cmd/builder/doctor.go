@@ -104,22 +104,29 @@ func runDoctor(args []string) int {
 		p := filepath.Join(*depsDir, name)
 		err := probe.VerifyRuntimeArchive(p, name)
 		detail := ""
+		fix := "bash tools/windows-deps.sh " + name
 		if err != nil && !os.IsNotExist(err) {
 			detail = err.Error()
+			fix = "bash tools/windows-deps.sh --backup-corrupt " + name
 		}
-		add("Windows 运行库", name, p, err == nil, detail, "bash tools/windows-deps.sh "+name)
+		add("Windows 运行库", name, p, err == nil, detail, fix)
 	}
 	checkWinJRE := func(ver int) {
 		p := jvm.Windows(*depsDir, ver)
 		name := filepath.Base(p)
 		err := probe.VerifyRuntimeArchive(p, name)
 		detail := ""
-		if err != nil && !os.IsNotExist(err) {
-			detail = err.Error()
-		}
 		fix := "bash tools/windows-deps.sh jre.zip"
 		if ver != 17 {
 			fix = fmt.Sprintf("bash tools/java-runtimes.sh jre%d.zip", ver)
+		}
+		if err != nil && !os.IsNotExist(err) {
+			detail = err.Error()
+			if ver == 17 {
+				fix = "bash tools/windows-deps.sh --backup-corrupt jre.zip"
+			} else {
+				fix = fmt.Sprintf("P2A_BACKUP_CORRUPT=1 bash tools/java-runtimes.sh jre%d.zip", ver)
+			}
 		}
 		add("Windows 运行库", name, p, err == nil, detail, fix)
 	}
@@ -155,7 +162,7 @@ func runDoctor(args []string) int {
 					add("Windows 运行库", dep, p, true, "", "")
 				} else if !os.IsNotExist(err) {
 					// File exists on disk but is corrupt/mismatched -> report as non-ready error!
-					add("Windows 运行库", dep, p, false, err.Error(), "移除损坏文件后重新运行 bash tools/windows-deps.sh "+dep)
+					add("Windows 运行库", dep, p, false, err.Error(), "bash tools/windows-deps.sh --backup-corrupt "+dep)
 				} else {
 					report.Checks = append(report.Checks, doctorItem{
 						Group: "可选运行库",
@@ -221,19 +228,34 @@ func runDoctor(args []string) int {
 			if p.UsesJDBC() {
 				err := jvm.CheckDrivers(jvm.Portable(), p.DBKind)
 				detail := ""
+				fix := "bash tools/portable.sh " + p.DBKind
 				if err != nil {
 					detail = err.Error()
+					corrupt := strings.Contains(detail, "SHA256")
+					if !corrupt {
+						for _, drv := range jvm.Drivers(p.DBKind) {
+							if _, lerr := os.Lstat(filepath.Join(jvm.Portable(), drv.Name)); lerr == nil {
+								corrupt = true
+								break
+							}
+						}
+					}
+					if corrupt {
+						fix = "P2A_BACKUP_CORRUPT=1 bash tools/portable.sh " + p.DBKind
+					}
 				}
-				add("构建", "JDBC "+p.DBKind, jvm.Portable(), err == nil, detail, "bash tools/portable.sh "+p.DBKind)
+				add("构建", "JDBC "+p.DBKind, jvm.Portable(), err == nil, detail, fix)
 			}
 			if p.PostgreSQL() {
 				pgWin := filepath.Join(jvm.Portable(), "pg17-windows.txz")
 				err := release.VerifyPGArchive(pgWin)
 				detail := ""
+				fix := "bash tools/portable.sh postgresql"
 				if err != nil && !os.IsNotExist(err) {
 					detail = err.Error()
+					fix = "P2A_BACKUP_CORRUPT=1 bash tools/portable.sh postgresql"
 				}
-				add("Windows 运行库", "pg17-windows.txz", pgWin, err == nil, detail, "bash tools/portable.sh postgresql")
+				add("Windows 运行库", "pg17-windows.txz", pgWin, err == nil, detail, fix)
 			}
 			checkWinJRE(p.JVM())
 			if *full || p.MySQL() {

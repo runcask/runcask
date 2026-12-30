@@ -8,7 +8,7 @@
 
 > **把本地 Java 后端 / 全栈项目，在 macOS 上一键打包成可独立运行、数据留存本机的 Windows x64 单文件 `.exe` 安装包。**
 
-[![Version](https://img.shields.io/badge/version-1.5.5-18181b.svg)](#当前状态与适用范围)
+[![Version](https://img.shields.io/badge/version-1.5.6-18181b.svg)](#当前状态与适用范围)
 [![Go](https://img.shields.io/badge/Go-1.25%2B%20stdlib%20only-00add8.svg)](#从源码构建)
 [![Platform](https://img.shields.io/badge/Builder-macOS%2013%2B-333333.svg)](#当前状态与适用范围)
 [![Target](https://img.shields.io/badge/Target-Windows%20x64-0078d4.svg)](#当前状态与适用范围)
@@ -62,8 +62,11 @@ Runcask 是一个**零外部 Go 依赖（纯 Go 标准库 + 原生 macOS `WKWebV
 
 ## 当前状态与适用范围
 
-- **版本**：`v1.5.5`
-- **从旧版 Project2App 迁移**：已安装改名前 `Project2App` 的用户请完成一次性手动过渡——Windows 直接运行新版 Runcask `.exe` 安装包自动备份并迁移旧数据至 `%LOCALAPPDATA%\Runcask\<项目ID>`；macOS 解压 `Runcask-1.5.5-Mac.zip` 打开 `Runcask.app` 自动沿用原有数据与运行库。`Runcask 1.5.4+` 客户端支持直接在线自动更新至 `v1.5.5` 及后续版本。
+- **版本**：`v1.5.6`
+- **从旧版升级与迁移**：
+  - **改名前 `Project2App` 用户**：请完成一次性手动过渡——Windows 直接运行新版 Runcask `.exe` 安装包自动备份并迁移旧数据至 `%LOCALAPPDATA%\Runcask\<项目ID>`；macOS 完整解压 `Runcask-1.5.6-Mac.zip` 打开 `Runcask.app`（自动沿用原数据目录中的项目清单、运行库和密钥，如需保留旧构建与导出包请复制旧目录 `local/exports/`）。
+  - **`Runcask 1.5.4` Mac 用户**：由于 1.5.4 更新器使用固定 17 项文件清单（未包含后续新增的 `tools/windows-deps.sh`），无法直接在线自动升级到标准 `1.5.5` / `1.5.6` 分发包；请手动解压 `Runcask-1.5.6-Mac.zip` 替换，或使用发布方通过 `python3 -B tools/mac-release.py --compat-154` 生成的 1.5.4 兼容过渡包（需单独使用如 `update-mac-compat154.json` 清单，与面向 `1.5.5+` 的 `update-mac.json` 分开）自动升至 `v1.5.6`（升至 `v1.5.6` 后将启用清单驱动更新器，后续 `1.5.7+` 均可统一指向标准包直接自动升级）。
+  - **`Runcask 1.5.5` 及以后用户**：Mac 1.5.5 客户端可直接在线自动升级至标准 `Runcask-1.5.6-Mac.zip`；Windows Runcask 1.5.4+ 客户端支持直接在线自动更新。
 - **构建端（macOS）**：已在 **Apple Silicon macOS** 完成端到端构建、试导入、WebKit 工作台全流程、并发竞争检测与分发包验证。工具同时编译 Apple Silicon 与 Intel 双架构通用二进制，Intel 硬件完整启动尚待实机验证。
 - **接收端（Windows x64）**：`studio.exe` 与 `setup-stub.exe` 已完成交叉编译、PE 资源核验与试解压校验，**尚待在真实 Windows 10/11 电脑上完成实机验收**（验收步骤见 [docs/WINDOWS_QA.md](docs/WINDOWS_QA.md)）。
 - **系统签名说明**：默认构建使用本地签名（未提交 Apple 公证 / 未做 Windows 代码签名），换机首次运行可能触发 Gatekeeper 或 Windows SmartScreen 提示；正式分发可通过环境变量配置代码签名与公证参数（详见 [PORTABLE.md](PORTABLE.md#发布前检查)）。
@@ -132,10 +135,10 @@ bash tools/windows-deps.sh all
 bin/runcask doctor -full
 
 # 本地临时签名分发包
-python3 -B tools/mac-release.py --local local/exports/Runcask-1.5.5-Mac.zip
+python3 -B tools/mac-release.py --local local/exports/Runcask-1.5.6-Mac.zip
 
 # 使用 WebKit 自动走完向导、SQL 预览、打包、校验与服务启停验证
-python3 -B tools/ui-smoke.py local/exports/Runcask-1.5.5-Mac.zip
+python3 -B tools/ui-smoke.py local/exports/Runcask-1.5.6-Mac.zip
 ```
 
 ---

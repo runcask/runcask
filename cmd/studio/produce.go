@@ -22,7 +22,7 @@ import (
 
 type check struct {
 	Group, Label, Info string
-	OK                 bool
+	OK, Corrupt        bool
 }
 
 func regular(path string) bool {
@@ -65,10 +65,21 @@ func (s *studio) checksFor(compiling bool) []check {
 	if scan.UsesJDBC() {
 		err := jvm.CheckDrivers(jvm.Portable(), scan.DBKind)
 		msg := jvm.Portable()
+		corrupt := false
 		if err != nil {
 			msg = err.Error()
+			if strings.Contains(msg, "SHA256") {
+				corrupt = true
+			} else {
+				for _, drv := range jvm.Drivers(scan.DBKind) {
+					if _, lerr := os.Lstat(filepath.Join(jvm.Portable(), drv.Name)); lerr == nil {
+						corrupt = true
+						break
+					}
+				}
+			}
 		}
-		result = append(result, check{"构建", "JDBC " + scan.DBKind, msg, err == nil})
+		result = append(result, check{"构建", "JDBC " + scan.DBKind, msg, err == nil, corrupt})
 	}
 	for _, name := range tools {
 		binary := name
@@ -82,38 +93,38 @@ func (s *studio) checksFor(compiling bool) []check {
 		if e != nil {
 			p = "请安装并加入 PATH，再重新打开工作台"
 		}
-		result = append(result, check{"构建", name, p, e == nil})
+		result = append(result, check{"构建", name, p, e == nil, false})
 	}
 	files := []check{
 
-		{"导出", "Windows 启动器", filepath.Join(s.base, "bin/studio.exe"), false},
-		{"导出", "Windows 安装器", filepath.Join(s.base, "bin/setup-stub.exe"), false},
+		{"导出", "Windows 启动器", filepath.Join(s.base, "bin/studio.exe"), false, false},
+		{"导出", "Windows 安装器", filepath.Join(s.base, "bin/setup-stub.exe"), false, false},
 	}
 	rt := scan
 	if !compiling && !s.v.NeedsBuild && s.v.Runtime != nil {
 		rt = s.v.Runtime
 	}
 	if needJDK {
-		files = append(files, check{"构建", fmt.Sprintf("JDK %d", scan.JVM()), filepath.Join(jvm.Home(scan.JVM(), s.cfg.JavaHome), "bin/javac"), false})
+		files = append(files, check{"构建", fmt.Sprintf("JDK %d", scan.JVM()), filepath.Join(jvm.Home(scan.JVM(), s.cfg.JavaHome), "bin/javac"), false, false})
 	}
-	files = append(files, check{"运行", fmt.Sprintf("Java %d", rt.JVM()), filepath.Join(jvm.Home(rt.JVM(), s.cfg.JavaHome), "bin/java"), false})
+	files = append(files, check{"运行", fmt.Sprintf("Java %d", rt.JVM()), filepath.Join(jvm.Home(rt.JVM(), s.cfg.JavaHome), "bin/java"), false, false})
 	mysql, cache := rt.MySQL(), rt.Adapt == nil || rt.Redis
 	if rt.PostgreSQL() {
 		for _, exe := range []string{"initdb", "postgres", "pg_ctl"} {
-			files = append(files, check{"运行", "PostgreSQL 17", filepath.Join(jvm.Portable(), "pg17", "bin", exe), false})
+			files = append(files, check{"运行", "PostgreSQL 17", filepath.Join(jvm.Portable(), "pg17", "bin", exe), false, false})
 		}
-		files = append(files, check{"导出", "pg17-windows.txz", filepath.Join(jvm.Portable(), "pg17-windows.txz"), false})
+		files = append(files, check{"导出", "pg17-windows.txz", filepath.Join(jvm.Portable(), "pg17-windows.txz"), false, false})
 	}
 	if mysql {
 		for _, name := range []string{"mysql", "mysqld"} {
-			files = append(files, check{"运行", name, filepath.Join(s.cfg.MySQLHome, "bin", name), false})
+			files = append(files, check{"运行", name, filepath.Join(s.cfg.MySQLHome, "bin", name), false, false})
 		}
 	}
 	if cache {
-		files = append(files, check{"运行", "Redis", s.cfg.Cache, false})
+		files = append(files, check{"运行", "Redis", s.cfg.Cache, false, false})
 	}
 	jre := jvm.Windows(filepath.Join(s.base, "Windows-C2C/deps"), rt.JVM())
-	files = append(files, check{"导出", filepath.Base(jre), jre, false})
+	files = append(files, check{"导出", filepath.Base(jre), jre, false, false})
 	var deps []string
 	if mysql || p.Full {
 		deps = append(deps, "mysql.zip")
@@ -122,7 +133,7 @@ func (s *studio) checksFor(compiling bool) []check {
 		deps = append(deps, "dotnet.zip", "win-x64-based-readytorun.zip")
 	}
 	for _, n := range deps {
-		files = append(files, check{"导出", n, filepath.Join(s.base, "Windows-C2C/deps", n), false})
+		files = append(files, check{"导出", n, filepath.Join(s.base, "Windows-C2C/deps", n), false, false})
 	}
 	if !compiling {
 		s.v.Estimate = s.estimate(*rt, p.Full)
@@ -136,12 +147,14 @@ func (s *studio) checksFor(compiling bool) []check {
 					f, err := pe.Open(c.Info)
 					if err != nil {
 						c.OK = false
+						c.Corrupt = true
 						c.Info += "（不是有效的 Windows 可执行文件）"
 					} else {
 						okArch := f.Machine == pe.IMAGE_FILE_MACHINE_AMD64
 						f.Close()
 						if !okArch {
 							c.OK = false
+							c.Corrupt = true
 							c.Info += "（架构非 Windows x64）"
 						}
 					}
@@ -150,6 +163,7 @@ func (s *studio) checksFor(compiling bool) []check {
 				if err := probe.VerifyRuntimeArchive(c.Info, c.Label); err != nil {
 					c.OK = false
 					if !os.IsNotExist(err) {
+						c.Corrupt = true
 						c.Info += "（" + err.Error() + "）"
 					}
 				}
@@ -157,6 +171,7 @@ func (s *studio) checksFor(compiling bool) []check {
 				if err := release.VerifyPGArchive(c.Info); err != nil {
 					c.OK = false
 					if !os.IsNotExist(err) {
+						c.Corrupt = true
 						c.Info += "（" + err.Error() + "）"
 					}
 				}
@@ -177,7 +192,9 @@ func (s *studio) checksFor(compiling bool) []check {
 		if !s.v.NeedsBuild && s.v.Runtime != nil {
 			need = append(slices.Clone(result), s.checksFor(true)...)
 		}
-		s.v.Install = repairPlan(need, runtime.GOARCH == "arm64" || runtime.GOARCH == "amd64")
+		nativeJDK := runtime.GOARCH == "arm64" || runtime.GOARCH == "amd64"
+		s.v.Install = repairPlan(need, nativeJDK)
+		s.v.CorruptInstall = corruptRepairPlan(need, nativeJDK)
 	}
 	return result
 }

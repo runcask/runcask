@@ -60,6 +60,7 @@ type view struct {
 	CanSign                                                 bool
 	Brand                                                   release.Branding
 	Install                                                 []string
+	CorruptInstall                                          []string
 	Risk                                                    *audit.Report
 	RiskScope                                               string
 	ExportChecks                                            map[string]exportCheck
@@ -213,7 +214,7 @@ func (s *studio) work(ctx context.Context, in request) error {
 		s.Unlock()
 		return nil
 	case "installTools":
-		return s.install(ctx, id)
+		return s.installWithOptions(ctx, id, in.BackupCorrupt)
 	case "auditSource", "auditBundle":
 		source := action == "auditSource"
 		dir := s.cfg.Bundle
@@ -336,6 +337,9 @@ func (s *studio) dispatch(in request) error {
 		case "installTools":
 			if len(s.v.Install) == 0 || id != strings.Join(s.v.Install, ",") {
 				return errors.New("请重新确认当前安装清单")
+			}
+			if len(s.v.CorruptInstall) > 0 && !in.BackupCorrupt {
+				return fmt.Errorf("检测到校验异常的组件（%s），请先确认「备份异常文件并重新下载」后再继续", strings.Join(s.v.CorruptInstall, "、"))
 			}
 		case "publisherFolder":
 			if s.v.Publication == nil {

@@ -99,12 +99,113 @@ func TestStudioChecksRejectCorruptRuntimeArchive(t *testing.T) {
 	for _, c := range s.v.Checks {
 		if c.Label == "jre.zip" {
 			found = true
-			if c.OK {
-				t.Fatalf("studio checks marked 9-byte corrupt jre.zip as OK: %+v", c)
+			if c.OK || !c.Corrupt {
+				t.Fatalf("studio checks did not flag 9-byte corrupt jre.zip as Corrupt: %+v", c)
 			}
 		}
 	}
 	if !found {
 		t.Fatalf("jre.zip check missing from studio checks: %+v", s.v.Checks)
+	}
+	if !slices.Contains(s.v.CorruptInstall, "jre.zip") {
+		t.Fatalf("expected jre.zip in CorruptInstall, got %v", s.v.CorruptInstall)
+	}
+	// Without explicit BackupCorrupt confirmation, installTools MUST refuse to overwrite corrupt file!
+	if err := s.dispatch(request{Action: "installTools", ID: joinPlan(s.v.Install), Project: s.v.Book.Active, BackupCorrupt: false}); err == nil {
+		t.Fatal("dispatch allowed installTools on corrupt archive without BackupCorrupt confirmation")
+	}
+}
+
+func joinPlan(items []string) string {
+	out := ""
+	for i, s := range items {
+		if i > 0 {
+			out += ","
+		}
+		out += s
+	}
+	return out
+}
+
+func TestCorruptRuntimeBackupAndRedownload(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS only")
+	}
+	realJRE := filepath.Join("..", "..", "Windows-C2C", "deps", "jre.zip")
+	if _, err := os.Stat(realJRE); err != nil {
+		t.Skip("requires local Windows-C2C/deps/jre.zip")
+	}
+	scriptSrc := filepath.Join("..", "..", "tools", "windows-deps.sh")
+	scriptBody, err := os.ReadFile(scriptSrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s := library(t)
+	// Test BOTH top-level tools/windows-deps.sh and Runcask.app/Contents/Resources/windows-deps.sh fallback!
+	resScript := filepath.Join(s.base, "Runcask.app", "Contents", "Resources", "windows-deps.sh")
+	if err := os.MkdirAll(filepath.Dir(resScript), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(resScript, scriptBody, 0700); err != nil {
+		t.Fatal(err)
+	}
+	depsDir := filepath.Join(s.base, "Windows-C2C", "deps")
+	if err := os.MkdirAll(depsDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	corruptPath := filepath.Join(depsDir, "jre.zip")
+	if err := os.WriteFile(corruptPath, []byte("corrupted"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Stage valid official jre.zip in P2A_DOWNLOADS so no network access is needed.
+	downloads := t.TempDir()
+	absRealJRE, err := filepath.Abs(realJRE)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(absRealJRE, filepath.Join(downloads, "jre.zip")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("P2A_DOWNLOADS", downloads)
+	t.Setenv("P2A_DEPS", depsDir)
+
+	// 1. prepareCommandWithOptions(backupCorrupt=false) MUST fail and keep original 9-byte file untouched!
+	cmdNoBackup, err := prepareCommandWithOptions(t.Context(), s.base, "", "jre.zip", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmdNoBackup.Run(); err == nil {
+		t.Fatal("windows-deps.sh overwrote corrupt jre.zip without --backup-corrupt")
+	}
+	if b, err := os.ReadFile(corruptPath); err != nil || string(b) != "corrupted" {
+		t.Fatalf("corrupt jre.zip was altered without --backup-corrupt: %q %v", b, err)
+	}
+
+	// 2. prepareCommandWithOptions(backupCorrupt=true) MUST verify download, back up 9-byte file, and install valid jre.zip!
+	cmdBackup, err := prepareCommandWithOptions(t.Context(), s.base, "", "jre.zip", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := cmdBackup.CombinedOutput(); err != nil {
+		t.Fatalf("windows-deps.sh --backup-corrupt failed: %v\n%s", err, string(out))
+	}
+	backups, _ := filepath.Glob(filepath.Join(depsDir, "jre.zip.corrupt-*"))
+	if len(backups) != 1 {
+		t.Fatalf("expected 1 backed-up corrupt jre.zip, got %v", backups)
+	}
+	if b, err := os.ReadFile(backups[0]); err != nil || string(b) != "corrupted" {
+		t.Fatalf("backed-up corrupt file contents mismatch: %q %v", b, err)
+	}
+	// Verify Studio checks now pass for jre.zip!
+	s.inspect()
+	for _, c := range s.v.Checks {
+		if c.Label == "jre.zip" && (!c.OK || c.Corrupt) {
+			t.Fatalf("jre.zip still failing after backup-and-redownload: %+v", c)
+		}
+	}
+	if slices.Contains(s.v.CorruptInstall, "jre.zip") {
+		t.Fatalf("jre.zip still listed in CorruptInstall after repair: %v", s.v.CorruptInstall)
 	}
 }

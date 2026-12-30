@@ -386,6 +386,13 @@ func outputSignatureFor(home, output string, book catalog, pub publicationStatus
 		} else {
 			h.Write([]byte("key:absent\n"))
 		}
+		km := knownManifestsPath(home)
+		if kmst, err := os.Lstat(km); err == nil {
+			h.Write([]byte("known:"))
+			writeStatMeta(h, kmst)
+		} else {
+			h.Write([]byte("known:absent\n"))
+		}
 	}
 	entries, err := os.ReadDir(output)
 	if err != nil {

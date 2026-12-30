@@ -38,7 +38,7 @@ func (p *Project) sql(r *os.Root) {
 		}
 		p.Scripts = append(p.Scripts, file)
 		for _, stmt := range sqlStatements(string(data), "mysql") {
-			if isDestructiveSQL(stmt) {
+			if isDestructiveSQL(stmt, "mysql") {
 				p.Destructive = append(p.Destructive, file)
 				break
 			}

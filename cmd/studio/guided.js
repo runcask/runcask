@@ -36,8 +36,13 @@ function renderTools(x,p,old){
  for(const id of ['start','enter'])theme($(id),b)
  }
  if(!p)return
- const plan=x.Install||[],missing=(x.Checks||[]).filter(k=>!k.OK)
- text('toolPlan',plan.length?'可自动配置　'+plan.join('、')+'。会先列出改动供你确认。':missing.length?'请按下方路径补齐缺失组件，然后重新检查。':'当前项目所需的工具路径均已找到。')
+ const plan=x.Install||[],corrupt=x.CorruptInstall||[],missing=(x.Checks||[]).filter(k=>!k.OK)
+ const missingOnly=plan.filter(item=>!corrupt.includes(item))
+ const planParts=[]
+ if(missingOnly.length)planParts.push('缺失组件：'+missingOnly.join('、'))
+ if(corrupt.length)planParts.push('校验异常：'+corrupt.join('、')+'（可自动备份旧文件并重新下载）')
+ text('toolPlan',plan.length?'可自动处理　'+planParts.join('；')+'。会先列出改动供你确认。':missing.length?'请按下方路径补齐或修复组件，然后重新检查。':'当前项目所需的工具路径均已找到。')
+ text('installTools',corrupt.length?(missingOnly.length?'配置工具并修复异常文件':'备份异常文件并重新下载'):'自动配置缺失工具')
  hide('installTools',!plan.length)
  $('installTools').disabled=x.Busy
  $('auditSource').disabled=x.Busy;$('auditBundle').disabled=x.Busy||x.NeedsBuild
@@ -57,11 +62,13 @@ function renderTools(x,p,old){
 }
 for(const id of ['auditBundle','auditSource'])on(id,()=>api(id))
 on('installTools',async()=>{
- const list=current.Install||[],id=list.join(','),project=current.Book.Active
+ const list=current.Install||[],corrupt=current.CorruptInstall||[],id=list.join(','),project=current.Book.Active
  if(!list.length)return
  if(dirty){toast('请先保存设置，再按最新的识别结果安装工具');return}
- if(!await ask('安装以下缺失组件？',list.join('、')+'\n\n将联网下载。Gradle、PostgreSQL、JDBC 驱动和 Java 8 / 21 / 25 运行库放入用户目录并校验摘要。其余工具使用 Homebrew。不会主动启动系统服务。'))return
- if(project===current.Book.Active&&id===(current.Install||[]).join(','))api('installTools',id)
+ const title=corrupt.length?'备份异常文件并重新下载组件？':'安装以下缺失组件？'
+ const backupNote=corrupt.length?'\n\n以下本地文件校验异常：'+corrupt.join('、')+'。\n将先联网下载官方版本并核对 SHA-256；校验通过后把原异常文件改名备份为 *.corrupt-*（不直接覆盖），再写入新文件。':''
+ if(!await ask(title,list.join('、')+backupNote+'\n\n将联网下载。Windows 离线运行库、Gradle、PostgreSQL、JDBC 驱动和 Java 8 / 21 / 25 运行库均校验 SHA-256。其余工具使用 Homebrew。不会主动启动系统服务。'))return
+ if(project===current.Book.Active&&id===(current.Install||[]).join(',')&&corrupt.join(',')===(current.CorruptInstall||[]).join(','))api('installTools',id,{BackupCorrupt:corrupt.length>0})
  else toast('安装清单发生变化，请重新确认')
 })
 
