@@ -13,7 +13,7 @@
 > **把 Java、Python 和 Node.js 项目打包成 Windows x64 安装程序或 macOS 应用，在接收电脑上运行真实服务并保留本地数据。**
 
 [![CI](https://github.com/runcask/runcask/actions/workflows/ci.yml/badge.svg)](https://github.com/runcask/runcask/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-2.0.1-18181b.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.0.2-18181b.svg)](CHANGELOG.md)
 [![Go](https://img.shields.io/badge/Go-1.25%2B%20stdlib%20only-00add8.svg)](#从源码构建)
 [![Platform](https://img.shields.io/badge/Builder-macOS%20%26%20Windows%20x64-333333.svg)](#当前状态与适用范围)
 [![Target](https://img.shields.io/badge/Target-Windows%20x64%20%26%20macOS-0078d4.svg)](#当前状态与适用范围)
@@ -70,10 +70,10 @@ Runcask 提供桌面工作台和命令行工具，Go 代码仅依赖标准库。
 
 ## 当前状态与适用范围
 
-- **版本**：`v2.0.1`（支持 **Java / Python / Node.js 多语言项目**、**macOS + Windows x64 双向构建** 与 **Windows `.exe` + macOS `.app.zip` 双目标导出**）
+- **版本**：`v2.0.2`（支持 **Java / Python / Node.js 多语言项目**、**macOS + Windows x64 双向构建** 与 **Windows `.exe` + macOS `.app.zip` 双目标导出**）
 - **双端打包工作台（macOS + Windows x64）**：
   - **macOS 构建端**：已在 Apple Silicon macOS 完成端到端构建、试导入、WebKit 工作台全流程、并发竞争检测与真实旧版在线升级验证（同时编译 Apple Silicon 与 Intel 双架构通用二进制）。
-  - **Windows x64 构建端**　解压 `Runcask-2.0.1-Windows-x64-Lite.zip`，双击 `Runcask-Studio.cmd`。可用 `.\bin\runcask.exe deps` 或图形界面准备组件。实机验收步骤见 [Windows 检查清单](docs/WINDOWS_QA.md)。
+  - **Windows x64 构建端**　解压 `Runcask-2.0.2-Windows-x64-Lite.zip`，双击 `Runcask-Studio.cmd`。可用 `.\bin\runcask.exe deps` 或图形界面准备组件。实机验收步骤见 [Windows 检查清单](docs/WINDOWS_QA.md)。
   - **Mac 导出**　工作台支持单独导出 Mac 应用。Mac 构建的启动器为通用二进制，Windows 交叉编译的 Mac 启动器请核对架构。
 - **从旧版升级与迁移**：
   - **原 Project2App 用户**　Windows 直接运行新版安装程序完成迁移。Mac 将工作台解压到新的目录，原用户数据保留。
@@ -170,11 +170,11 @@ bash tools/windows-deps.sh all
 bin/runcask doctor -full
 
 # 本地临时签名 Mac 分发包与 Windows x64 便携打包工作台
-python3 -B tools/mac-release.py --local local/exports/Runcask-2.0.1-Mac.zip
-python3 -B tools/win-release.py local/exports/Runcask-2.0.1-Windows-x64.zip
+python3 -B tools/mac-release.py --local local/exports/Runcask-2.0.2-Mac.zip
+python3 -B tools/win-release.py local/exports/Runcask-2.0.2-Windows-x64.zip
 
 # 使用 WebKit 自动走完向导、SQL 预览、打包、校验与服务启停验证
-python3 -B tools/ui-smoke.py local/exports/Runcask-2.0.1-Mac.zip
+python3 -B tools/ui-smoke.py local/exports/Runcask-2.0.2-Mac.zip
 # 装有 Python 3 和 Node.js 时，可追加 --polyglot 验证两个示例的导入、导出和运行
 ```
 

@@ -2,7 +2,7 @@
 
 All notable changes to **Runcask** are documented in this file.
 
-## Unreleased
+## v2.0.2 (2026-12-31)
 
 - Fixed PostgreSQL initialization, trial import and migration for Python and Node.js with the bundled server. SQLite initialization supports Node's built-in driver.
 - Corrected entrypoint detection and local workspace dependencies for npm, pnpm and Yarn. Excluded local database files, package manager credentials and machine-specific installation records from new builds.

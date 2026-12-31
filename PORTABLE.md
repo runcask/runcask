@@ -1,4 +1,4 @@
-# Runcask 2.0.1 试用指南
+# Runcask 2.0.2 试用指南
 
 工作台现已同时支持 **macOS（Apple 芯片 / Intel 通用二进制，macOS 13+）** 与 **Windows 10/11 x64** 作为打包构建端，均可将可信 **Java、Python 与 Node.js** 项目构建并打包成 **Windows x64 单文件 `.exe` 安装包** 或 **macOS 独立 `.app.zip` 应用包**。接收方安装启动后在本机运行真实服务，数据库写入留在接收方电脑上。Python 与 Node.js 导出包不再携带冗余 JRE。
 
@@ -176,7 +176,7 @@ bin/pack -bundle local/group -id p-7365727669636501 -title 多服务示例 -dest
 2. 核对项目和数据。如需旧安装包或构建结果，将原目录的 `local/exports/` 复制到新目录，避免覆盖同名文件，再到「环境检查」重新检查。
 3. 确认项目可用后再处理旧目录。以后使用带有本次修复的工作台更新器，可识别完整包和 Lite 包。Lite 升级到 Lite 会保留用户另行下载的组件。同版本的不同包请手动解压，自动更新只安装更高版本。
 
-**Windows x64 打包工作台（v1.6.0 新增）**　在 Windows 10/11 上，解压 `Runcask-2.0.1-Windows-x64-Lite.zip` 双击 `Runcask-Studio.cmd`（或在源码根目录执行 `.\tools\build-windows.ps1` 后运行 `.\bin\studio.exe`）即可打开完整的图形打包工作台：
+**Windows x64 打包工作台（v1.6.0 新增）**　在 Windows 10/11 上，解压 `Runcask-2.0.2-Windows-x64-Lite.zip` 双击 `Runcask-Studio.cmd`（或在源码根目录执行 `.\tools\build-windows.ps1` 后运行 `.\bin\studio.exe`）即可打开完整的图形打包工作台：
 - **模式自动区分**：可执行文件同级目录含 `app\manifest.json` 时以「已安装应用接收端」模式运行（数据位于 `%LOCALAPPDATA%\Runcask\<项目ID>`）；否则自动进入「打包工作台」模式（数据独立位于 `%LOCALAPPDATA%\Runcask-Studio`，也可通过 `--builder` 显式指定）。
 - **内置纯 Go 离线运行库下载与修复**：在 Windows 上点击「环境检查 → 自动配置缺失工具 / 备份异常文件并重新下载」，或在 PowerShell 运行 `.\bin\runcask.exe deps all` / `.\bin\runcask.exe deps -backup-corrupt jre.zip`，均由内置纯 Go 下载器完成 HTTPS 下载、SHA-256 校验与异常文件安全备份（无需 Bash / Homebrew），并自动解压便携 MySQL 8.4 / Garnet 缓存 / PostgreSQL 17 供 Windows 本机试导入与试运行。
 - **桌面原生交互**：支持原生文件夹选择窗口、资源管理器定位导出文件、系统托盘控制，以及安全将旧版本产物移入 Windows 回收站。
