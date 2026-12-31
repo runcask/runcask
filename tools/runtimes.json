@@ -159,6 +159,23 @@
       "h2-jdbc",
       "sqlite-jdbc",
       "slf4j-api"
+    ],
+    "internal/runtimefetch/catalog.go": [
+      "jre.zip",
+      "mysql.zip",
+      "dotnet.zip",
+      "win-x64-based-readytorun.zip",
+      "jre8.zip",
+      "jre21.zip",
+      "jre25.zip",
+      "postgresql-jdbc",
+      "pg17-windows-jar",
+      "pg17-windows.txz",
+      "gradle",
+      "gradle9",
+      "h2-jdbc",
+      "sqlite-jdbc",
+      "slf4j-api"
     ]
   }
 }

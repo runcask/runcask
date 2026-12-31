@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runcask/internal/runtimefetch"
 	"runtime"
 	"slices"
 	"strings"
@@ -22,6 +23,30 @@ func brewPath() string {
 	return ""
 }
 func repairItemFor(label string, nativeJDK bool) string {
+	return repairItemForOS(label, nativeJDK, runtime.GOOS)
+}
+func repairItemForOS(label string, nativeJDK bool, goos string) string {
+	if goos == "windows" {
+		switch label {
+		case "JDBC postgresql", "PostgreSQL 17", "pg17-windows.txz":
+			return "postgresql"
+		case "JDBC sqlite":
+			return "sqlite"
+		case "JDBC h2":
+			return "h2"
+		case "gradle":
+			return "gradle"
+		case "gradle9":
+			return "gradle9"
+		case "jre.zip", "mysql.zip", "dotnet.zip", "win-x64-based-readytorun.zip", "jre8.zip", "jre21.zip", "jre25.zip":
+			return label
+		case "mysql", "mysqld":
+			return "win-mysql-preview"
+		case "Garnet 缓存", "Redis":
+			return "win-cache-preview"
+		}
+		return ""
+	}
 	item := map[string]string{"JDBC postgresql": "postgresql", "PostgreSQL 17": "postgresql", "pg17-windows.txz": "postgresql", "JDBC sqlite": "sqlite", "JDBC h2": "h2", "node": "node", "npm": "node", "pnpm": "pnpm", "yarn": "yarn", "mvn": "maven", "gradle": "gradle", "gradle9": "gradle9", "jre.zip": "jre.zip", "mysql.zip": "mysql.zip", "dotnet.zip": "dotnet.zip", "win-x64-based-readytorun.zip": "win-x64-based-readytorun.zip", "jre25.zip": "jre25.zip", "Java 17": "openjdk@17", "JDK 17": "openjdk@17", "mysql": "mysql@8.4", "mysqld": "mysql@8.4", "Redis": "redis", "jre8.zip": "jre8.zip", "jre21.zip": "jre21.zip"}[label]
 	switch label {
 	case "JDK 8", "Java 8":
@@ -126,8 +151,8 @@ func (s *studio) install(ctx context.Context, approved string) error {
 	return s.installWithOptions(ctx, approved, false)
 }
 func (s *studio) installWithOptions(ctx context.Context, approved string, backupCorrupt bool) error {
-	if runtime.GOOS != "darwin" {
-		return errors.New("仅支持 Mac 工作台")
+	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
+		return errors.New("当前系统暂不支持自动配置工具，请按路径手动准备")
 	}
 	s.Lock()
 	s.discover()
@@ -154,17 +179,32 @@ func (s *studio) installWithOptions(ctx context.Context, approved string, backup
 			s.progress(i+1, "正在准备 "+item)
 		}
 		sub, cancel := context.WithTimeout(ctx, 20*time.Minute)
-		cmd, e := prepareCommandWithOptions(sub, s.base, brewPath(), item, itemCorrupt)
-		if e != nil {
-			cancel()
-			return e
+		var err error
+		if runtime.GOOS == "windows" {
+			err = runtimefetch.Prepare(sub, s.base, item, runtimefetch.Options{
+				BackupCorrupt: itemCorrupt,
+				Log:           func(msg string) { s.note(msg) },
+			})
+		} else {
+			cmd, e := prepareCommandWithOptions(sub, s.base, brewPath(), item, itemCorrupt)
+			if e != nil && runtimefetch.SupportedItem(item) && item != "postgresql" {
+				// Pure-Go fallback on macOS if a shell downloader script is absent.
+				err = runtimefetch.Prepare(sub, s.base, item, runtimefetch.Options{
+					BackupCorrupt: itemCorrupt,
+					Log:           func(msg string) { s.note(msg) },
+				})
+			} else if e != nil {
+				cancel()
+				return e
+			} else {
+				cmd.Dir = s.base
+				cmd.WaitDelay = 3 * time.Second
+				err = cmd.Run()
+			}
 		}
-		cmd.Dir = s.base
-		cmd.WaitDelay = 3 * time.Second
-		err := cmd.Run()
 		cancel()
 		if err != nil {
-			return fmt.Errorf("安装 %s 未完成，请检查联网、安装权限及已有版本，再重新检查环境", item)
+			return fmt.Errorf("安装 %s 未完成（%v），请检查联网、安装权限及已有版本，再重新检查环境", item, err)
 		}
 		if itemCorrupt {
 			repairedCorrupt = true

@@ -14,7 +14,7 @@ import (
 
 func main() { os.Exit(run(os.Args[1:])) }
 func usage() {
-	fmt.Fprintln(os.Stderr, "Runcask v"+detect.ToolVersion+"\n  runcask doctor [-deps Windows-C2C/deps] [-full] [-json] [项目根目录]\n  runcask scan [-json] 项目根目录\n  runcask build -out 新目录 [-offline] [-official] 项目根目录\n  runcask verify 构建目录\n  runcask report 构建目录\n仅对可信源码调用 build，它将执行项目脚本。")
+	fmt.Fprintln(os.Stderr, "Runcask v"+detect.ToolVersion+"\n  runcask deps [-deps Windows-C2C/deps] [-backup-corrupt] [all|jre.zip|...|gradle|h2|sqlite|postgresql]\n  runcask doctor [-deps Windows-C2C/deps] [-full] [-json] [项目根目录]\n  runcask scan [-json] 项目根目录\n  runcask build -out 新目录 [-offline] [-official] 项目根目录\n  runcask verify 构建目录\n  runcask report 构建目录\n仅对可信源码调用 build，它将执行项目脚本。")
 }
 func run(args []string) int {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
@@ -24,6 +24,9 @@ func run(args []string) int {
 	if args[0] == "version" {
 		fmt.Println(detect.ToolVersion)
 		return 0
+	}
+	if args[0] == "deps" {
+		return runDeps(args[1:])
 	}
 	if args[0] == "doctor" {
 		return runDoctor(args[1:])

@@ -14,9 +14,43 @@ import (
 	"time"
 )
 
+func userDataRoot() string {
+	if runtime.GOOS == "windows" {
+		if local := os.Getenv("LOCALAPPDATA"); filepath.IsAbs(local) {
+			return filepath.Join(local, "Runcask-Studio")
+		}
+		if cfg, err := os.UserConfigDir(); err == nil && cfg != "" {
+			return filepath.Join(cfg, "Runcask-Studio")
+		}
+		home, _ := os.UserHomeDir()
+		return filepath.Join(home, "AppData", "Local", "Runcask-Studio")
+	}
+	home, _ := os.UserHomeDir()
+	primary := filepath.Join(home, "Library/Application Support/Runcask")
+	if _, err := os.Stat(primary); err == nil {
+		return primary
+	}
+	legacy := filepath.Join(home, "Library/Application Support/Project2App")
+	if _, err := os.Stat(legacy); err == nil {
+		return legacy
+	}
+	return primary
+}
+
+// Bin returns the platform binary path inside a tool/JDK home (adding .exe on Windows).
+func Bin(home, name string) string {
+	if runtime.GOOS == "windows" && !strings.HasSuffix(strings.ToLower(name), ".exe") {
+		name += ".exe"
+	}
+	return filepath.Join(home, "bin", name)
+}
+
 func Cache() string {
 	if p := os.Getenv("P2A_RUNTIMES"); p != "" {
 		return p
+	}
+	if runtime.GOOS == "windows" {
+		return filepath.Join(userDataRoot(), "runtimes")
 	}
 	home, _ := os.UserHomeDir()
 	primary := filepath.Join(home, "Library/Application Support/Runcask/runtimes")
@@ -46,35 +80,67 @@ func Windows(deps string, v int) string {
 	return filepath.Join(Cache(), n)
 }
 func Home(v int, fallback string) string {
-	if runtime.GOOS == "windows" {
-		return fallback
-	}
 	if env := os.Getenv(fmt.Sprintf("P2A_JAVA%d", v)); env != "" {
 		return env
 	}
 	user, _ := os.UserHomeDir()
 	name := fmt.Sprintf("jdk%d", v)
 	paths := []string{}
+	if fallback != "" && runtime.GOOS == "windows" {
+		// Preserve installed desktop runtime/java when fallback explicitly matches.
+		if st, e := os.Stat(Bin(fallback, "java")); e == nil && st.Mode().IsRegular() && Matches(fallback, v) {
+			return fallback
+		}
+	}
 	if v == 17 {
 		paths = append(paths, os.Getenv("P2A_JAVA"), fallback)
 	}
-	paths = append(paths, filepath.Join(Cache(), name), os.Getenv("JAVA_HOME"), filepath.Join(user, ".sdkman/candidates/java/current"))
-	for _, prefix := range []string{"/opt/homebrew", "/usr/local"} {
-		paths = append(paths, filepath.Join(prefix, "opt", fmt.Sprintf("openjdk@%d", v), "libexec/openjdk.jdk/Contents/Home"))
-	}
-	for _, dir := range []string{filepath.Join(user, "Library/Java/JavaVirtualMachines"), "/Library/Java/JavaVirtualMachines"} {
-		dirs, _ := filepath.Glob(filepath.Join(dir, "*/Contents/Home"))
-		paths = append(paths, dirs...)
+	paths = append(paths, filepath.Join(Cache(), name), os.Getenv("JAVA_HOME"))
+	if runtime.GOOS == "windows" {
+		if javaExe, err := exec.LookPath("java.exe"); err == nil {
+			paths = append(paths, filepath.Dir(filepath.Dir(javaExe)))
+		}
+		var roots []string
+		for _, env := range []string{"ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"} {
+			if base := os.Getenv(env); base != "" {
+				for _, vendor := range []string{"Eclipse Adoptium", "Java", "Microsoft", "Zulu", "Amazon Corretto", "BellSoft", "Semeru", "AdoptOpenJDK", "Programs"} {
+					roots = append(roots, filepath.Join(base, vendor))
+				}
+			}
+		}
+		if user != "" {
+			roots = append(roots, filepath.Join(user, ".jdks"), filepath.Join(user, "scoop", "apps"))
+		}
+		for _, r := range roots {
+			dirs, _ := filepath.Glob(filepath.Join(r, "*"))
+			paths = append(paths, dirs...)
+			currentDirs, _ := filepath.Glob(filepath.Join(r, "*", "current"))
+			paths = append(paths, currentDirs...)
+		}
+	} else {
+		paths = append(paths, filepath.Join(user, ".sdkman/candidates/java/current"))
+		for _, prefix := range []string{"/opt/homebrew", "/usr/local"} {
+			paths = append(paths, filepath.Join(prefix, "opt", fmt.Sprintf("openjdk@%d", v), "libexec/openjdk.jdk/Contents/Home"))
+		}
+		for _, dir := range []string{filepath.Join(user, "Library/Java/JavaVirtualMachines"), "/Library/Java/JavaVirtualMachines"} {
+			dirs, _ := filepath.Glob(filepath.Join(dir, "*/Contents/Home"))
+			paths = append(paths, dirs...)
+		}
 	}
 	for _, dir := range paths {
 		if dir != "" && Matches(dir, v) {
-			if st, e := os.Stat(filepath.Join(dir, "bin/java")); e == nil && st.Mode().IsRegular() {
+			if st, e := os.Stat(Bin(dir, "java")); e == nil && st.Mode().IsRegular() {
 				return dir
 			}
 		}
 	}
-	if v == 17 && fallback != "" {
-		return fallback
+	if fallback != "" && (v == 17 || runtime.GOOS == "windows") {
+		if st, e := os.Stat(Bin(fallback, "java")); e == nil && st.Mode().IsRegular() {
+			return fallback
+		}
+		if v == 17 {
+			return fallback
+		}
 	}
 	return filepath.Join(Cache(), name)
 }
@@ -95,6 +161,9 @@ func Matches(dir string, v int) bool {
 func Portable() string {
 	if p := os.Getenv("P2A_PORTABLE"); p != "" {
 		return p
+	}
+	if runtime.GOOS == "windows" {
+		return filepath.Join(userDataRoot(), "portable")
 	}
 	home, _ := os.UserHomeDir()
 	primary := filepath.Join(home, "Library/Application Support/Runcask/portable")
@@ -158,8 +227,12 @@ func Gradle(version int) string {
 	if version >= 25 {
 		name = "gradle-9.2.1"
 	}
-	path := filepath.Join(Portable(), name, "bin/gradle")
-	if st, e := os.Stat(path); e == nil && st.Mode().IsRegular() && st.Mode().Perm()&0111 != 0 {
+	binName := "gradle"
+	if runtime.GOOS == "windows" {
+		binName = "gradle.bat"
+	}
+	path := filepath.Join(Portable(), name, "bin", binName)
+	if st, e := os.Stat(path); e == nil && st.Mode().IsRegular() && (runtime.GOOS == "windows" || st.Mode().Perm()&0111 != 0) {
 		return path
 	}
 	if version >= 25 {

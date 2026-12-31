@@ -1,0 +1,51 @@
+﻿# Build the Windows x64 Runcask workbench & CLI suite natively on Windows.
+# Requires Go 1.25+ in PATH. No CGO or external C compiler is required.
+$ErrorActionPreference = "Stop"
+
+$Root = Split-Path -Parent $PSScriptRoot
+Push-Location $Root
+try {
+    New-Item -ItemType Directory -Force -Path "bin" | Out-Null
+
+    Write-Host "[0/4] Generating Windows x64 icon & manifest resources (.syso) ..."
+    go run .\tools\icon --windows-syso setup cmd\setup\resource_windows_amd64.syso
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    go run .\tools\icon --windows-syso studio cmd\studio\resource_windows_amd64.syso
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    $env:CGO_ENABLED = "0"
+    $env:GOOS = "windows"
+    $env:GOARCH = "amd64"
+
+    Write-Host "[1/4] Building bin\runcask.exe ..."
+    go build -trimpath -buildvcs=false -ldflags="-s -w" -o "bin\runcask.exe" ".\cmd\builder"
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    Write-Host "[2/4] Building bin\pack.exe ..."
+    go build -trimpath -buildvcs=false -ldflags="-s -w" -o "bin\pack.exe" ".\cmd\pack"
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    Write-Host "[3/4] Building bin\studio.exe (GUI workbench + receiver) ..."
+    go build -trimpath -buildvcs=false -ldflags="-s -w -H=windowsgui" -o "bin\studio.exe" ".\cmd\studio"
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    Write-Host "[4/4] Building bin\setup-stub.exe (Windows installer stub) ..."
+    go build -trimpath -buildvcs=false -ldflags="-s -w -H=windowsgui" -o "bin\setup-stub.exe" ".\cmd\setup"
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    Remove-Item Env:GOOS -ErrorAction SilentlyContinue
+    Remove-Item Env:GOARCH -ErrorAction SilentlyContinue
+    go run .\tools\icon --verify-windows bin\setup-stub.exe
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    go run .\tools\icon --verify-windows bin\studio.exe
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    $ver = & .\bin\runcask.exe version
+    Write-Host ""
+    Write-Host "Runcask $ver Windows x64 构建完成："
+    Write-Host "  - 启动图形打包工作台：双击 bin\studio.exe（或在根目录运行 .\bin\studio.exe）"
+    Write-Host "  - 准备离线运行库：    .\bin\runcask.exe deps all"
+    Write-Host "  - 检查本机环境：      .\bin\runcask.exe doctor -full"
+} finally {
+    Pop-Location
+}

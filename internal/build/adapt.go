@@ -14,6 +14,7 @@ import (
 	"runcask/internal/detect"
 	"runcask/internal/jvm"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -257,7 +258,12 @@ func adaptBuild(ctx context.Context, root, tmp string, p detect.Project, o Optio
 			output = "build/libs"
 			args = []string{"gradle"}
 			if a.Wrapper {
-				args = []string{"/bin/sh", "gradlew"}
+				wrapperFile := detect.GradleWrapperFile(runtime.GOOS)
+				if runtime.GOOS == "windows" {
+					args = []string{"cmd.exe", "/c", wrapperFile}
+				} else {
+					args = []string{"/bin/sh", wrapperFile}
+				}
 				if o.Offline { // Gradle wrappers may download distributions before --offline is parsed.
 					if _, err := exec.LookPath(jvm.Gradle(p.JVM())); err != nil {
 						return rep, errors.New("GRADLE 离线构建需要已安装 Gradle，或勾选允许下载依赖")

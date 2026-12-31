@@ -47,8 +47,8 @@ func init() {
 }
 
 type view struct {
-	CatalogStamp, StudioVersion, SampleDir                  string
-	Welcome, HasDemo                                        bool
+	CatalogStamp, StudioVersion, SampleDir, Platform, CacheEngine string
+	Welcome, HasDemo                                              bool
 	Publication                                             *publication
 	PublicationError                                        string
 	CatalogRecovery                                         *catalogOffer
@@ -203,13 +203,13 @@ func (s *studio) work(ctx context.Context, in request) error {
 		}
 		return e
 	case "choose":
-		out, e := exec.CommandContext(ctx, "/usr/bin/osascript", "-e", `POSIX path of (choose folder with prompt "选择 Java 项目根目录或存放 JAR 的文件夹")`).Output()
+		picked, e := chooseFolder(ctx)
 		if e != nil {
 			s.note("未选择文件夹，可直接粘贴路径")
 			return nil
 		}
 		s.Lock()
-		s.v.Picked = filepath.Clean(strings.TrimSpace(string(out)))
+		s.v.Picked = picked
 		s.noteLocked("已选择文件夹")
 		s.Unlock()
 		return nil
@@ -261,7 +261,7 @@ func (s *studio) work(ctx context.Context, in request) error {
 	case "verifyExport":
 		return s.verifyExport(ctx, id)
 	case "scan", "build", "export", "publish":
-		if runtime.GOOS == "windows" {
+		if s.v.Mode != "builder" {
 			return errors.New("接收端不提供源码构建")
 		}
 		return s.produceMode(ctx, action, id, sign)
@@ -548,13 +548,15 @@ func main() {
 	if e != nil {
 		panic(e)
 	}
-	base := filepath.Dir(exe)
+	exeDir := filepath.Dir(exe)
+	mode, base := resolveStudioMode(exeDir, os.Args[1:])
 	s := new(studio)
 	s.v.Phase = "已停止"
 	s.v.StudioVersion = update.Version
+	s.v.Platform = runtime.GOOS
 	s.v.Title = release.DefaultProduct().Title
-	s.v.Mode = "desktop"
-	if runtime.GOOS == "windows" {
+	s.v.Mode = mode
+	if mode == "desktop" {
 		s.root = filepath.Dir(base)
 		product, err := release.InstalledProduct(base)
 		if err != nil {
@@ -564,19 +566,11 @@ func main() {
 		s.v.Title = product.Title
 		s.v.Version = product.Version
 		s.v.DataDir = s.root
+		s.v.CacheEngine = "Garnet 2.2"
 		s.cfg = probe.Config{Bundle: filepath.Join(base, "app"), JavaHome: filepath.Join(base, "runtime/java"), MySQLHome: filepath.Join(base, "runtime/mysql"), Cache: filepath.Join(base, "runtime/garnet/GarnetServer.exe"), Garnet: true, Dotnet: filepath.Join(base, "runtime/dotnet")}
 		s.loadRuntime()
 	} else {
-		base = filepath.Dir(base)
-		s.root = filepath.Join(os.Getenv("HOME"), "Library", "Application Support", "Runcask")
-		if _, err := os.Stat(filepath.Join(s.root, "studio")); os.IsNotExist(err) {
-			legacyRoot := filepath.Join(os.Getenv("HOME"), "Library", "Application Support", "Project2App")
-			if _, err := os.Stat(filepath.Join(legacyRoot, "C2C", "studio")); err == nil {
-				s.root = filepath.Join(legacyRoot, "C2C")
-			} else if _, err := os.Stat(filepath.Join(legacyRoot, "studio")); err == nil {
-				s.root = legacyRoot
-			}
-		}
+		s.root = builderDataRoot()
 		if d := os.Getenv("RUNCASK_DATA"); d != "" {
 			s.root = d
 		} else if d := os.Getenv("P2A_DATA"); d != "" {
@@ -599,13 +593,16 @@ func main() {
 			s.v.NeedsBuild = true
 		}
 		s.v.Mode = "builder"
+		s.v.CacheEngine = "Redis"
+		if runtime.GOOS == "windows" {
+			s.v.CacheEngine = "Garnet 2.2"
+		}
 		s.v.CanSign = release.SigningReady()
 
 		if v := os.Getenv("P2A_C2C"); v != "" {
 			s.v.Source = v
 			s.v.NeedsBuild = true
 		}
-
 	}
 	s.base = base
 	s.home = s.root
@@ -846,9 +843,19 @@ func main() {
 		open(launchURL)
 	}
 	if runtime.GOOS == "windows" {
-		stopTray := startTray(s.v.Title, filepath.Join(s.base, "product.ico"), func() { gate.Lock(); link := gate.origin + gate.ticket; gate.Unlock(); open(link) }, s.quitFromTray)
+		trayTitle := s.v.Title
+		trayIcon := filepath.Join(s.base, "product.ico")
+		if s.v.Mode == "builder" {
+			trayTitle = "Runcask 打包工作台"
+			if !regular(trayIcon) {
+				trayIcon = ""
+			}
+		}
+		stopTray := startTray(trayTitle, trayIcon, func() { gate.Lock(); link := gate.origin + gate.ticket; gate.Unlock(); open(link) }, s.quitFromTray)
 		defer stopTray()
-		s.do("start", "")
+		if s.v.Mode == "desktop" {
+			s.do("start", "")
+		}
 	}
 	<-s.ctx.Done()
 	for {

@@ -55,6 +55,73 @@ func TestTrashRollback(t *testing.T) {
 		t.Fatal("move failed")
 	}
 }
+
+func TestNonReversibleTrashRollbackRestoresFilesAndCatalog(t *testing.T) {
+	// 1. Windows flow: commit fails -> OS trash MUST NOT be called, files restored cleanly!
+	src := t.TempDir()
+	f1 := filepath.Join(src, "old-1.exe")
+	f2 := filepath.Join(src, "old-1.exe.sha256")
+	if err := os.WriteFile(f1, []byte("installer-bytes"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(f2, []byte("checksum-bytes"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	trashCalled := false
+	err := stageRetirementFlow(src, src, []string{"old-1.exe", "old-1.exe.sha256"}, nil, func(dir string) (string, error) {
+		trashCalled = true
+		_ = os.RemoveAll(dir)
+		return "", nil
+	}, false, func() error {
+		return errors.New("save catalog failed")
+	}, nil)
+	if err == nil {
+		t.Fatal("expected commit failure to return error")
+	}
+	if trashCalled {
+		t.Fatal("non-reversible trash was called despite commit failure")
+	}
+	if got, e := os.ReadFile(f1); e != nil || string(got) != "installer-bytes" {
+		t.Fatalf("old-1.exe not restored after commit failure: %q %v", got, e)
+	}
+	if got, e := os.ReadFile(f2); e != nil || string(got) != "checksum-bytes" {
+		t.Fatalf("old-1.exe.sha256 not restored after commit failure: %q %v", got, e)
+	}
+
+	// 2. Windows flow: commit succeeds, OS trash fails while staging folder still intact ->
+	//    both staged files AND catalog commit MUST be rolled back!
+	reverted := false
+	err = stageRetirementFlow(src, src, []string{"old-1.exe", "old-1.exe.sha256"}, nil, func(dir string) (string, error) {
+		return dir, errors.New("recycle bin unavailable")
+	}, false, func() error {
+		return nil
+	}, func() error {
+		reverted = true
+		return nil
+	})
+	if err == nil || !reverted {
+		t.Fatalf("expected error + catalog rollback when recycle bin fails, err=%v reverted=%v", err, reverted)
+	}
+	if got, e := os.ReadFile(f1); e != nil || string(got) != "installer-bytes" {
+		t.Fatalf("old-1.exe not restored after recycle bin failure: %q %v", got, e)
+	}
+
+	// 3. Windows flow: commit succeeds AND OS trash removes dir (returns "", nil) -> succeeds cleanly!
+	err = stageRetirementFlow(src, src, []string{"old-1.exe", "old-1.exe.sha256"}, nil, func(dir string) (string, error) {
+		return "", os.RemoveAll(dir)
+	}, false, func() error {
+		return nil
+	}, func() error {
+		t.Fatal("rollbackCommit must not run on success")
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("expected non-reversible retire success, got %v", err)
+	}
+	if _, e := os.Stat(f1); !os.IsNotExist(e) {
+		t.Fatalf("expected old-1.exe removed after commit+trash, stat err=%v", e)
+	}
+}
 func TestRetainAllExistingAndFindOrphans(t *testing.T) {
 	out := t.TempDir()
 	var exports []artifact

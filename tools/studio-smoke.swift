@@ -7,21 +7,37 @@ config.websiteDataStore = .nonPersistent()
 let w = WKWebView(frame:NSRect(x:0,y:0,width:1160,height:760),configuration:config)
 w.load(URLRequest(url: URL(string:CommandLine.arguments[1])!))
 func tick(_ seconds:Double){RunLoop.current.run(until:Date().addingTimeInterval(seconds))}
-func js(_ source:String)->String{
- var str:String?=nil
+func tryJS(_ source:String)->(String?,Error?){
+ var done=false
+ var res:String?=nil
+ var err:Error?=nil
  w.evaluateJavaScript(source){v,e in
- if let e=e {print("WebKit error",e);exit(3)}
- str=String(describing:v ?? "")
+  err=e
+  if e==nil{res=String(describing:v ?? "")}
+  done=true
  }
- while str==nil{tick(0.04)}
- return str!
+ while !done{tick(0.04)}
+ return (res,err)
+}
+func js(_ source:String)->String{
+ let (res,err)=tryJS(source)
+ if let e=err{print("WebKit error",e);exit(3)}
+ return res!
+}
+func waitReady(){
+ for _ in 0..<250{
+  let (res,err)=tryJS("Boolean(document.readyState==='complete' && typeof $==='function' && typeof current!=='undefined' && current && $('templateList') && $('templateList').options.length>=8)")
+  if err==nil && res=="1"{return}
+  tick(0.1)
+ }
+ let (toast,_)=tryJS("document.querySelector('#toast')?.innerText || ''")
+ print("failed waitReady",toast ?? "");exit(5)
 }
 func check(_ s:String){
  for _ in 0..<200{if js("Boolean("+s+")")=="1"{return};tick(0.1)}
  print("failed",s,js("document.querySelector('#toast')?.innerText"));exit(5)
 }
-tick(1.0)
-check("current && $('templateList').options.length>=8")
+waitReady()
 check("current.Welcome&&$('defaults').hidden")
 _ = js("document.dispatchEvent(new KeyboardEvent('keydown',{key:'k',metaKey:true}));true")
 check("$('jump').open")

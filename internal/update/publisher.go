@@ -26,6 +26,9 @@ func CreatePublisherKey(path string) (string, error) {
 	if e = errors.Join(e, f.Sync(), f.Close()); e != nil {
 		return "", e
 	}
+	if e = disk.LockdownPrivateFile(f.Name()); e != nil {
+		return "", e
+	}
 	if e = os.Link(f.Name(), path); e != nil {
 		return "", e
 	}
@@ -33,7 +36,7 @@ func CreatePublisherKey(path string) (string, error) {
 }
 func readPublisherKey(path string) (ed25519.PrivateKey, string, error) {
 	st, e := os.Lstat(path)
-	if e != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 || st.Size() != ed25519.SeedSize {
+	if e != nil || disk.CheckPrivateFile(path) != nil || st.Size() != ed25519.SeedSize {
 		return nil, "", errors.New("请检查项目发布密钥与文件权限")
 	}
 	seed, e := os.ReadFile(path)

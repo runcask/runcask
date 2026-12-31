@@ -17,7 +17,10 @@ import (
 func (i *instance) pgCommand(ctx context.Context, name string, args ...string) *exec.Cmd {
 	home := filepath.Join(jvm.Portable(), "pg17")
 	if runtime.GOOS == "windows" {
-		home = filepath.Join(filepath.Dir(i.cfg.JavaHome), "pg17")
+		bundled := filepath.Join(filepath.Dir(i.cfg.JavaHome), "pg17")
+		if st, err := os.Stat(binary(bundled, "postgres")); err == nil && st.Mode().IsRegular() {
+			home = bundled
+		}
 	}
 	cmd := i.command(ctx, binary(home, name), args...)
 	cmd.Env = append(cmd.Env, "LC_ALL=C", "PATH="+filepath.Join(home, "bin")+string(os.PathListSeparator)+func() string {

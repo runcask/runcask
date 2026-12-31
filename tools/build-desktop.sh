@@ -23,9 +23,11 @@ for tool in runcask studio pack; do
   codesign --force --sign - "bin/$tool"
 done
 for target in setup studio; do
-  go run ./tools/icon --windows "$target" | xcrun clang -target x86_64-pc-windows-msvc -x assembler -c -o "$stage/$target.syso" -
+  go run ./tools/icon --windows-syso "$target" "$stage/$target.syso"
   cp "$stage/$target.syso" "cmd/$target/resource_windows_amd64.syso"
 done
+GOOS=windows GOARCH=amd64 build_program bin/runcask.exe ./cmd/builder ""
+GOOS=windows GOARCH=amd64 build_program bin/pack.exe ./cmd/pack ""
 GOOS=windows GOARCH=amd64 build_program bin/studio.exe ./cmd/studio "-H=windowsgui"
 GOOS=windows GOARCH=amd64 build_program bin/setup-stub.exe ./cmd/setup "-H=windowsgui"
 go run ./tools/icon --verify-windows bin/setup-stub.exe

@@ -8,14 +8,12 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runcask/internal/build"
 	"runcask/internal/release"
 	"slices"
 	"sort"
 	"strings"
-	"time"
 )
 
 type orphan struct {
@@ -731,9 +729,10 @@ func (s *studio) retire(ctx context.Context, confirm retireConfirm) error {
 		}
 		return nil
 	}
-	if e := stageRetirementChecked(s.output, s.output, files, verifyStaged, func(dir string) (string, error) {
+	prevBook := s.v.Book.copy()
+	if e := stageRetirementFlow(s.output, s.output, files, verifyStaged, func(dir string) (string, error) {
 		return s.trashFolder(ctx, dir)
-	}, func() error {
+	}, trashMoveIsReversible, func() error {
 		s.Lock()
 		defer s.Unlock()
 		if err := s.save(book); err != nil {
@@ -743,13 +742,24 @@ func (s *studio) retire(ctx context.Context, confirm retireConfirm) error {
 		s.v.ExportChecks = nil
 		s.loadPublication()
 		s.v.Orphans = s.scanOrphans()
-		msg := fmt.Sprintf("已移入废纸篓 %d 个文件或目录，移除 %d 条已缺失记录。", len(files), missing)
+		msg := fmt.Sprintf("已移入%s %d 个文件或目录，移除 %d 条已缺失记录。", trashLabel, len(files), missing)
 		if len(skippedInvalid) > 0 {
 			msg += fmt.Sprintf("已跳过 %d 个校验异常的未登记产物（%s），请人工核查。", len(skippedInvalid), strings.Join(skippedInvalid, "、"))
 		}
 		msg += "源码、数据和备份保留。"
 		s.noteLocked(msg)
 		return nil
+	}, func() error {
+		s.Lock()
+		defer s.Unlock()
+		err := s.save(prevBook)
+		if err == nil {
+			s.v.Book = prevBook
+		}
+		s.v.ExportChecks = nil
+		s.loadPublication()
+		s.v.Orphans = s.scanOrphans()
+		return err
 	}); e != nil {
 		return e
 	}
@@ -757,15 +767,7 @@ func (s *studio) retire(ctx context.Context, confirm retireConfirm) error {
 }
 
 func (s *studio) trashFolder(ctx context.Context, dir string) (string, error) {
-	helper := filepath.Join(s.base, "Runcask.app", "Contents", "MacOS", "Runcask")
-	tctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(tctx, helper, "--trash-staged-exports", dir)
-	out, e := cmd.Output()
-	if e != nil || !filepath.IsAbs(string(out)) {
-		return dir, errors.New("系统未能移动到废纸篓，请检查磁盘及权限。若文件未复原，请检查废纸篓或输出目录中的 Runcask 文件夹")
-	}
-	return string(out), nil
+	return trashStagedFolder(ctx, s.base, dir)
 }
 
 func stageRetirement(src, trash string, files []string, move func(string) (string, error), commit func() error) error {
@@ -773,6 +775,10 @@ func stageRetirement(src, trash string, files []string, move func(string) (strin
 }
 
 func stageRetirementChecked(src, trash string, files []string, verify func(string) error, move func(string) (string, error), commit func() error) error {
+	return stageRetirementFlow(src, trash, files, verify, move, true, commit, nil)
+}
+
+func stageRetirementFlow(src, trash string, files []string, verify func(string) error, move func(string) (string, error), reversibleMove bool, commit func() error, rollbackCommit func() error) error {
 	if len(files) == 0 {
 		return commit()
 	}
@@ -791,31 +797,52 @@ func stageRetirementChecked(src, trash string, files []string, verify func(strin
 		}
 		moved++
 	}
+	restoreFiles := func(stageDir string) error {
+		var rerr error
+		for j := moved - 1; j >= 0; j-- {
+			n := files[j]
+			path := filepath.Join(src, n)
+			if _, err := os.Lstat(path); !os.IsNotExist(err) {
+				rerr = errors.Join(rerr, fmt.Errorf("原位置已有文件，请检查%s", trashLabel))
+				continue
+			}
+			rerr = errors.Join(rerr, os.Rename(filepath.Join(stageDir, n), path))
+		}
+		_ = os.Remove(stageDir)
+		return rerr
+	}
 	if e == nil && verify != nil {
 		e = verify(dst)
 	}
-	if e == nil {
+	if e != nil {
+		return errors.Join(e, restoreFiles(dst))
+	}
+	if reversibleMove {
 		var movedTo string
 		movedTo, e = move(dst)
 		if e == nil {
 			dst = movedTo
+			e = commit()
 		}
-	}
-	if e == nil {
-		e = commit()
-	}
-	if e == nil {
-		return nil
-	}
-	for j := moved - 1; j >= 0; j-- {
-		n := files[j]
-		path := filepath.Join(src, n)
-		if _, err := os.Lstat(path); !os.IsNotExist(err) {
-			e = errors.Join(e, errors.New("原位置已有文件，请检查废纸篓"))
-			continue
+		if e == nil {
+			return nil
 		}
-		e = errors.Join(e, os.Rename(filepath.Join(dst, n), path))
+		return errors.Join(e, restoreFiles(dst))
 	}
-	_ = os.Remove(dst)
-	return e
+	// Non-reversible OS trash (e.g. Windows Recycle Bin): commit catalog changes FIRST
+	// while the staged folder is still locally restorable on the same volume.
+	if e = commit(); e != nil {
+		return errors.Join(e, restoreFiles(dst))
+	}
+	if _, e = move(dst); e != nil {
+		if _, statErr := os.Stat(dst); statErr == nil {
+			rerr := restoreFiles(dst)
+			if rollbackCommit != nil {
+				rerr = errors.Join(rerr, rollbackCommit())
+			}
+			return errors.Join(e, rerr)
+		}
+		return e
+	}
+	return nil
 }

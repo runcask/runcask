@@ -47,7 +47,8 @@ if(central&&(!a||a.Tool==='maven'))list.push('使用独立的 Maven Central 配�
  if(a?.Tool==='jar')list.push('检查并复制 '+a.Jar)
  else if(a?.Tool==='gradle'){
  const task=({spring:a.BootWar?'bootWar':'bootJar',quarkus:'quarkusBuild',micronaut:'shadowJar'})[engine(scan)]||'build'
- list.push((a.Wrapper&&online?'sh gradlew':'gradle')+' '+(engine(scan)==='quarkus'?'-Dquarkus.package.jar.type=uber-jar ':'')+(a.Module?':'+a.Module.replaceAll('/',':')+':':'')+task+' --no-daemon -x test'+(online?'':' --offline'))
+ const wrapperCmd=/Win/i.test(navigator.platform||navigator.userAgent||'')?'gradlew.bat':'sh gradlew'
+ list.push((a.Wrapper&&online?wrapperCmd:'gradle')+' '+(engine(scan)==='quarkus'?'-Dquarkus.package.jar.type=uber-jar ':'')+(a.Module?':'+a.Module.replaceAll('/',':')+':':'')+task+' --no-daemon -x test'+(online?'':' --offline'))
  }
  else{
  const mod=a?a.Module:scan.Module
@@ -378,7 +379,7 @@ function render(x){
  else text('state',x.URL|| (x.Interrupted&&!x.Busy?'上次数据切换未完成，请打开「数据与备份」':x.Busy?x.Message:maker&&p?.Build&&!x.Payload?'未找到可用的构建文件，请重新检查环境或重新构建':maker&&!x.Payload?'请先构建项目，完成后即可运行':''))
  const rt=x.Runtime||x.Scanned
  text('runtime',runtime(rt));text('framework',engineLabel(rt)+(engine(rt)==='spring'&&rt?.SpringBoot?' '+rt.SpringBoot:''))
- text('cache',rt?.Redis?(maker?'Redis':'Garnet 2.2'):'未启用')
+ text('cache',rt?.Redis?(x.CacheEngine||(maker?'Redis':'Garnet 2.2')):'未启用')
  text('entryRoute',x.Runtime?x.Entry:rt?.Adapt?.Entry||(rt?.RuoYi?'/login':'—'))
  text('dbName',rt?.Database?dbLabel(rt):'未启用')
  text('db',rt?.Database||'')

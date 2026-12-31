@@ -24,7 +24,8 @@ type Options struct {
 
 // Use an isolated Maven settings file only when explicitly requested.
 func (o Options) repository(cmd *exec.Cmd, tmp string) error {
-	if !o.Central || cmd.Args[0] != "mvn" {
+	base := strings.ToLower(filepath.Base(cmd.Args[0]))
+	if !o.Central || (base != "mvn" && base != "mvn.cmd" && base != "mvn.bat") {
 		return nil
 	}
 	file := filepath.Join(tmp, "central.xml")

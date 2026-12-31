@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runcask/internal/disk"
 	"runcask/internal/update"
 	"runtime"
 	"sort"
@@ -420,10 +421,7 @@ func (s *studio) publishExport(ctx context.Context, name string) error {
 	}
 	key, feed := s.publisherPaths(id)
 	dir := filepath.Dir(key)
-	if err = os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	if st, e := os.Lstat(dir); e != nil || !st.IsDir() || st.Mode().Perm()&0077 != 0 {
+	if err = disk.EnsurePrivateDir(dir); err != nil {
 		return errors.New("请检查发布密钥目录，仅当前用户可访问")
 	}
 	if _, e := os.Lstat(key); os.IsNotExist(e) {

@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"debug/pe"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -12,6 +14,8 @@ import (
 	"runcask/internal/jvm"
 	"runcask/internal/probe"
 	"runcask/internal/release"
+	"runcask/internal/runtimefetch"
+	"runtime"
 	"slices"
 	"strings"
 )
@@ -34,7 +38,39 @@ type doctorReport struct {
 
 func executableFile(path string) bool {
 	st, err := os.Stat(path)
-	return err == nil && st.Mode().IsRegular() && st.Mode().Perm()&0111 != 0
+	if err != nil || !st.Mode().IsRegular() {
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		return st.Size() > 0
+	}
+	return st.Mode().Perm()&0111 != 0
+}
+
+func doctorDepsCmd(item string, backupCorrupt bool) string {
+	if runtime.GOOS == "windows" {
+		if backupCorrupt {
+			return `bin\runcask.exe deps -backup-corrupt ` + item
+		}
+		return `bin\runcask.exe deps ` + item
+	}
+	switch item {
+	case "jre.zip", "mysql.zip", "dotnet.zip", "win-x64-based-readytorun.zip":
+		if backupCorrupt {
+			return "bash tools/windows-deps.sh --backup-corrupt " + item
+		}
+		return "bash tools/windows-deps.sh " + item
+	case "jre8.zip", "jre21.zip", "jre25.zip", "jdk8", "jdk21", "jdk25":
+		if backupCorrupt {
+			return "P2A_BACKUP_CORRUPT=1 bash tools/java-runtimes.sh " + item
+		}
+		return "bash tools/java-runtimes.sh " + item
+	default:
+		if backupCorrupt {
+			return "P2A_BACKUP_CORRUPT=1 bash tools/portable.sh " + item
+		}
+		return "bash tools/portable.sh " + item
+	}
 }
 
 func checkAMD64PE(path string) error {
@@ -75,6 +111,7 @@ func runDoctor(args []string) int {
 	depsDir := opts.String("deps", "Windows-C2C/deps", "Windows 离线运行库目录")
 	binDir := opts.String("bin", "bin", "Runcask 二进制目录")
 	full := opts.Bool("full", false, "检查全部 Windows 离线运行库（含 MySQL / .NET / Garnet）")
+	online := opts.Bool("online", false, "允许联网下载依赖（启用匹配当前系统的 Gradle Wrapper）")
 	machine := opts.Bool("json", false, "JSON 输出")
 	if opts.Parse(args) != nil || opts.NArg() > 1 {
 		fmt.Fprintln(os.Stderr, "用法: runcask doctor [-deps Windows-C2C/deps] [-bin bin] [-full] [-json] [项目选项...] [项目根目录]")
@@ -90,6 +127,10 @@ func runDoctor(args []string) int {
 	}
 
 	// Windows stub & launcher binaries built by tools/build-desktop.sh (verify PE AMD64 integrity)
+	buildHint := "bash tools/build-desktop.sh"
+	if runtime.GOOS == "windows" {
+		buildHint = `.\tools\build-windows.ps1`
+	}
 	for _, exe := range []string{"studio.exe", "setup-stub.exe"} {
 		p := filepath.Join(*binDir, exe)
 		err := checkAMD64PE(p)
@@ -97,17 +138,17 @@ func runDoctor(args []string) int {
 		if err != nil && !os.IsNotExist(err) {
 			detail = err.Error()
 		}
-		add("打包", exe, p, err == nil, detail, "bash tools/build-desktop.sh")
+		add("打包", exe, p, err == nil, detail, buildHint)
 	}
 
 	checkWinDep := func(name string) {
 		p := filepath.Join(*depsDir, name)
 		err := probe.VerifyRuntimeArchive(p, name)
 		detail := ""
-		fix := "bash tools/windows-deps.sh " + name
+		fix := doctorDepsCmd(name, false)
 		if err != nil && !os.IsNotExist(err) {
 			detail = err.Error()
-			fix = "bash tools/windows-deps.sh --backup-corrupt " + name
+			fix = doctorDepsCmd(name, true)
 		}
 		add("Windows 运行库", name, p, err == nil, detail, fix)
 	}
@@ -116,19 +157,11 @@ func runDoctor(args []string) int {
 		name := filepath.Base(p)
 		err := probe.VerifyRuntimeArchive(p, name)
 		detail := ""
-		fix := "bash tools/windows-deps.sh jre.zip"
-		if ver != 17 {
-			fix = fmt.Sprintf("bash tools/java-runtimes.sh jre%d.zip", ver)
-		}
-		if err != nil && !os.IsNotExist(err) {
+		corrupt := err != nil && !os.IsNotExist(err)
+		if corrupt {
 			detail = err.Error()
-			if ver == 17 {
-				fix = "bash tools/windows-deps.sh --backup-corrupt jre.zip"
-			} else {
-				fix = fmt.Sprintf("P2A_BACKUP_CORRUPT=1 bash tools/java-runtimes.sh jre%d.zip", ver)
-			}
 		}
-		add("Windows 运行库", name, p, err == nil, detail, fix)
+		add("Windows 运行库", name, p, err == nil, detail, doctorDepsCmd(name, corrupt))
 	}
 	checkLocalJDK := func(ver int, needJavac bool) {
 		home := jvm.Home(ver, "")
@@ -138,10 +171,12 @@ func runDoctor(args []string) int {
 			binName = "javac"
 			label = fmt.Sprintf("JDK %d", ver)
 		}
-		p := filepath.Join(home, "bin", binName)
+		p := jvm.Bin(home, binName)
 		ok := executableFile(p) && jvm.Matches(home, ver)
-		fix := fmt.Sprintf("bash tools/java-runtimes.sh jdk%d", ver)
-		if ver == 17 {
+		fix := doctorDepsCmd(fmt.Sprintf("jdk%d", ver), false)
+		if runtime.GOOS == "windows" {
+			fix = fmt.Sprintf("请安装 JDK %d 并配置 JAVA_HOME 或 P2A_JAVA%d（如 winget install EclipseAdoptium.Temurin.%d.JDK）", ver, ver, ver)
+		} else if ver == 17 {
 			fix = "brew install openjdk@17（或设置 JAVA_HOME / P2A_JAVA）"
 		}
 		add("构建", label, p, ok, "", fix)
@@ -162,14 +197,14 @@ func runDoctor(args []string) int {
 					add("Windows 运行库", dep, p, true, "", "")
 				} else if !os.IsNotExist(err) {
 					// File exists on disk but is corrupt/mismatched -> report as non-ready error!
-					add("Windows 运行库", dep, p, false, err.Error(), "bash tools/windows-deps.sh --backup-corrupt "+dep)
+					add("Windows 运行库", dep, p, false, err.Error(), doctorDepsCmd(dep, true))
 				} else {
 					report.Checks = append(report.Checks, doctorItem{
 						Group: "可选运行库",
 						Name:  dep,
 						Path:  p,
 						OK:    false,
-						Fix:   "仅 MySQL / Redis 项目或 Mac 分发包需要：bash tools/windows-deps.sh " + dep,
+						Fix:   "仅 MySQL / Redis 项目或分发包需要：" + doctorDepsCmd(dep, false),
 					})
 				}
 			}
@@ -193,7 +228,7 @@ func runDoctor(args []string) int {
 			}
 			if a == nil || a.Tool == "maven" {
 				tools = append(tools, "mvn")
-			} else if a.Tool == "gradle" {
+			} else if a.Tool == "gradle" && (!a.Wrapper || !*online) {
 				tools = append(tools, "gradle")
 			}
 			for _, svc := range p.Services {
@@ -203,7 +238,7 @@ func runDoctor(args []string) int {
 				if svc.Tool == "maven" && !slices.Contains(tools, "mvn") {
 					tools = append(tools, "mvn")
 				}
-				if svc.Tool == "gradle" && !slices.Contains(tools, "gradle") {
+				if svc.Tool == "gradle" && (!svc.Wrapper || !*online) && !slices.Contains(tools, "gradle") {
 					tools = append(tools, "gradle")
 				}
 			}
@@ -211,27 +246,45 @@ func runDoctor(args []string) int {
 			for _, tool := range tools {
 				bin := tool
 				fix := "brew install " + tool
+				if runtime.GOOS == "windows" {
+					fix = "请安装 " + tool + " 并加入系统 PATH"
+				}
 				if tool == "gradle" {
 					bin = jvm.Gradle(p.JVM())
 					if p.JVM() >= 25 {
 						tool = "gradle9"
 					}
-					fix = "bash tools/portable.sh " + tool
-				} else if tool == "mvn" {
+					fix = doctorDepsCmd(tool, false)
+				} else if tool == "mvn" && runtime.GOOS != "windows" {
 					fix = "brew install maven"
-				} else if tool == "npm" {
+				} else if tool == "npm" && runtime.GOOS != "windows" {
 					fix = "brew install node"
 				}
 				found, err := exec.LookPath(bin)
-				add("构建", tool, found, err == nil, "", fix)
+				detail := ""
+				ok := err == nil
+				if tool == "gradle" || tool == "gradle9" {
+					if verr := runtimefetch.VerifyUnpacked(context.Background(), tool, jvm.Portable()); verr != nil && !errors.Is(verr, runtimefetch.ErrNotInstalled) {
+						portablePrefix := filepath.Clean(jvm.Portable()) + string(os.PathSeparator)
+						if !ok || strings.HasPrefix(filepath.Clean(found), portablePrefix) {
+							ok = false
+							detail = verr.Error()
+							fix = doctorDepsCmd(tool, true)
+							if found == "" {
+								found = jvm.Portable()
+							}
+						}
+					}
+				}
+				add("构建", tool, found, ok, detail, fix)
 			}
 			if p.UsesJDBC() {
 				err := jvm.CheckDrivers(jvm.Portable(), p.DBKind)
 				detail := ""
-				fix := "bash tools/portable.sh " + p.DBKind
+				corrupt := false
 				if err != nil {
 					detail = err.Error()
-					corrupt := strings.Contains(detail, "SHA256")
+					corrupt = strings.Contains(detail, "SHA256")
 					if !corrupt {
 						for _, drv := range jvm.Drivers(p.DBKind) {
 							if _, lerr := os.Lstat(filepath.Join(jvm.Portable(), drv.Name)); lerr == nil {
@@ -240,30 +293,44 @@ func runDoctor(args []string) int {
 							}
 						}
 					}
-					if corrupt {
-						fix = "P2A_BACKUP_CORRUPT=1 bash tools/portable.sh " + p.DBKind
-					}
 				}
-				add("构建", "JDBC "+p.DBKind, jvm.Portable(), err == nil, detail, fix)
+				add("构建", "JDBC "+p.DBKind, jvm.Portable(), err == nil, detail, doctorDepsCmd(p.DBKind, corrupt))
 			}
 			if p.PostgreSQL() {
 				pgWin := filepath.Join(jvm.Portable(), "pg17-windows.txz")
 				err := release.VerifyPGArchive(pgWin)
 				detail := ""
-				fix := "bash tools/portable.sh postgresql"
-				if err != nil && !os.IsNotExist(err) {
+				corrupt := err != nil && !os.IsNotExist(err)
+				if corrupt {
 					detail = err.Error()
-					fix = "P2A_BACKUP_CORRUPT=1 bash tools/portable.sh postgresql"
 				}
-				add("Windows 运行库", "pg17-windows.txz", pgWin, err == nil, detail, fix)
+				add("Windows 运行库", "pg17-windows.txz", pgWin, err == nil, detail, doctorDepsCmd("postgresql", corrupt))
+				if runtime.GOOS == "windows" {
+					pgDir := filepath.Join(jvm.Portable(), "pg17")
+					if verr := runtimefetch.VerifyUnpacked(context.Background(), "postgresql", jvm.Portable()); verr != nil && !errors.Is(verr, runtimefetch.ErrNotInstalled) {
+						add("运行", "PostgreSQL 17", pgDir, false, verr.Error(), doctorDepsCmd("postgresql", true))
+					}
+				}
 			}
 			checkWinJRE(p.JVM())
 			if *full || p.MySQL() {
 				checkWinDep("mysql.zip")
+				if runtime.GOOS == "windows" {
+					mysqlDir := filepath.Join(jvm.Portable(), "mysql84")
+					if verr := runtimefetch.VerifyUnpacked(context.Background(), "win-mysql-preview", jvm.Portable()); verr != nil && !errors.Is(verr, runtimefetch.ErrNotInstalled) {
+						add("运行", "MySQL 8.4 预览库", mysqlDir, false, verr.Error(), doctorDepsCmd("win-mysql-preview", true))
+					}
+				}
 			}
 			if *full || p.Adapt == nil || p.Redis {
 				checkWinDep("dotnet.zip")
 				checkWinDep("win-x64-based-readytorun.zip")
+				if runtime.GOOS == "windows" {
+					garnetDir := filepath.Join(jvm.Portable(), "garnet")
+					if verr := runtimefetch.VerifyUnpacked(context.Background(), "win-cache-preview", jvm.Portable()); verr != nil && !errors.Is(verr, runtimefetch.ErrNotInstalled) {
+						add("运行", "Garnet 缓存预览库", garnetDir, false, verr.Error(), doctorDepsCmd("win-cache-preview", true))
+					}
+				}
 			}
 		}
 	}

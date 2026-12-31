@@ -61,7 +61,7 @@ func (s *studio) initUpdates() {
 	v := &s.v.Updates
 	u := &s.updates
 	u.dir = filepath.Join(s.home, "studio", "updates")
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == "windows" && s.v.Mode == "desktop" {
 		var agent string
 		if readUpdate(u.dir, "finished-agent.json", &agent) && filepath.Base(agent) == agent && strings.HasPrefix(agent, "agent-") && strings.HasSuffix(agent, ".exe") {
 			if err := os.Remove(filepath.Join(u.dir, agent)); err == nil || os.IsNotExist(err) {
@@ -72,9 +72,15 @@ func (s *studio) initUpdates() {
 	if s.v.Mode == "builder" {
 		u.id = update.MacID
 		u.dir = filepath.Join(u.dir, fmt.Sprintf("mac-%x", sha256.Sum256([]byte(s.base))))
-		v.Name = "Mac 工作台"
-		v.Current = update.Version
-		v.Available = update.IsDistribution(s.base)
+		if runtime.GOOS == "windows" {
+			v.Name = "Windows 打包工作台"
+			v.Current = update.Version
+			v.Available = false
+		} else {
+			v.Name = "Mac 工作台"
+			v.Current = update.Version
+			v.Available = update.IsDistribution(s.base)
+		}
 	} else {
 		p, e := release.InstalledProduct(s.base)
 		if e != nil {
@@ -86,7 +92,11 @@ func (s *studio) initUpdates() {
 		v.Available = true
 	}
 	if !v.Available {
-		v.Status = "源码目录保留手动构建。请从完整解压的 Mac 分发包打开工作台以启用自动更新。"
+		if runtime.GOOS == "windows" {
+			v.Status = "Windows 打包工作台请手动替换新版便携分发包，或在源码目录拉取后运行 .\\tools\\build-windows.ps1 更新。"
+		} else {
+			v.Status = "源码目录保留手动构建。请从完整解压的 Mac 分发包打开工作台以启用自动更新。"
+		}
 		return
 	}
 	v.Status = "尚未订阅更新"
@@ -367,6 +377,9 @@ func (s *studio) finishUpdates() {
 	d := *u.pending
 	src := s.v.Updates.Source
 	if runtime.GOOS == "windows" {
+		if s.v.Mode != "desktop" {
+			return
+		}
 		if e := spawnUpdateHelper(u.dir, d); e != nil {
 			writeUpdate(u.dir, "result.json", "无法启动更新助手，保留原版本")
 		}

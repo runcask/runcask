@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runcask/internal/disk"
 	"time"
 )
 
@@ -21,7 +22,7 @@ func loadSigner() (signer, error) {
 	}
 	for _, path := range []string{s.pfx, s.pass} {
 		st, e := os.Lstat(path)
-		if e != nil || !filepath.IsAbs(path) || !st.Mode().IsRegular() || st.Size() == 0 || st.Mode().Perm()&0077 != 0 {
+		if e != nil || !filepath.IsAbs(path) || disk.CheckPrivateFile(path) != nil || st.Size() == 0 {
 			return s, errors.New("SIGN 请配置 PFX 和口令文件的绝对路径并限制为仅本用户可读")
 		}
 	}

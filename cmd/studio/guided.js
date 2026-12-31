@@ -67,7 +67,8 @@ on('installTools',async()=>{
  if(dirty){toast('请先保存设置，再按最新的识别结果安装工具');return}
  const title=corrupt.length?'备份异常文件并重新下载组件？':'安装以下缺失组件？'
  const backupNote=corrupt.length?'\n\n以下本地文件校验异常：'+corrupt.join('、')+'。\n将先联网下载官方版本并核对 SHA-256；校验通过后把原异常文件改名备份为 *.corrupt-*（不直接覆盖），再写入新文件。':''
- if(!await ask(title,list.join('、')+backupNote+'\n\n将联网下载。Windows 离线运行库、Gradle、PostgreSQL、JDBC 驱动和 Java 8 / 21 / 25 运行库均校验 SHA-256。其余工具使用 Homebrew。不会主动启动系统服务。'))return
+ const extraToolNote=current.Platform==='windows'?'Windows 离线运行库、Gradle、PostgreSQL 与 JDBC 驱动由内置纯 Go 下载器校验 SHA-256；其余本机开发工具（如 JDK / Maven / Node）请按路径安装。':'Windows 离线运行库、Gradle、PostgreSQL、JDBC 驱动和 Java 8 / 21 / 25 运行库均校验 SHA-256。其余工具使用 Homebrew。不会主动启动系统服务。'
+ if(!await ask(title,list.join('、')+backupNote+'\n\n将联网下载。'+extraToolNote))return
  if(project===current.Book.Active&&id===(current.Install||[]).join(',')&&corrupt.join(',')===(current.CorruptInstall||[]).join(','))api('installTools',id,{BackupCorrupt:corrupt.length>0})
  else toast('安装清单发生变化，请重新确认')
 })

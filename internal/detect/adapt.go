@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -346,7 +347,7 @@ func inspectSingle(root string, o Choices) Project {
 			}
 		} else {
 			hints = gradleText(r, a.Backend)
-			a.Wrapper = has(r, path.Join(a.Backend, "gradlew"))
+			a.Wrapper = hasGradleWrapper(r, a.Backend, runtime.GOOS)
 			if a.Module == "" {
 				var apps []string
 				for _, sub := range entries(r, a.Backend) {
@@ -534,4 +535,16 @@ func (p *Project) findWeb(r *os.Root, o Choices) {
 		p.fail("PREFIX", d, "独立前端需要非根路径的 API 前缀")
 	}
 	a.Strip = o.Prefix == "strip" || o.Prefix == "" && p.API == "/prod-api"
+}
+
+// GradleWrapperFile returns the platform-specific Gradle Wrapper script name.
+func GradleWrapperFile(goos string) string {
+	if goos == "windows" {
+		return "gradlew.bat"
+	}
+	return "gradlew"
+}
+
+func hasGradleWrapper(r *os.Root, dir, goos string) bool {
+	return has(r, path.Join(dir, GradleWrapperFile(goos)))
 }

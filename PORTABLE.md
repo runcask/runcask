@@ -1,6 +1,6 @@
-# Runcask 1.5.6 试用指南
+# Runcask 1.6.0 试用指南
 
-工作台含 Apple 芯片和 Intel 两种 Mac 可执行文件，目标系统为 macOS 13 或更高版本。已在 Apple 芯片上测试。工作台会为 Intel Mac 选择对应的 JDK 8、21、25 和 PostgreSQL 包。Intel 硬件上的完整启动流程仍待验证。它将可信 Java 项目构建成 Windows x64 的单文件安装包。接收方安装时会解压程序和运行库，启动后在本机运行真实的服务。数据库写入留在接收方电脑上。
+工作台现已同时支持 **macOS（Apple 芯片 / Intel 通用二进制，macOS 13+）** 与 **Windows 10/11 x64** 作为打包构建端，均可将可信 Java 项目构建并打包成 Windows x64 单文件 `.exe` 安装包。接收方在 Windows 安装时会解压程序和运行库，启动后在本机运行真实服务，数据库写入留在接收方电脑上。Mac 端已在 Apple Silicon 上完成全流程测试；Windows 打包端与接收端均待在真实 Windows 10/11 电脑完成实机验证。
 
 ## 第一次使用
 
@@ -57,7 +57,7 @@ bash tools/portable.sh gradle
 bash tools/portable.sh postgresql
 mkdir -p local/exports
 bin/runcask build -offline -db postgresql -sql seeds/visits.sql -out local/pg-counter examples/gradle-shop
-bin/pack -bundle local/pg-counter -id p-706f737467726573 -title PG计数器 -version 1.5.6 -dest local/exports/PG.exe
+bin/pack -bundle local/pg-counter -id p-706f737467726573 -title PG计数器 -version 1.6.0 -dest local/exports/PG.exe
 ```
 
 可识别常见 PostgreSQL JDBC 地址与构建依赖。服务只监听 127.0.0.1，端口动态分配，与系统数据库分离。库名请使用字母开头的英文、数字、下划线或横线，最多 63 个字符。准备支持 JDBC 执行的 UTF-8 SQL，去掉建库、切换库、psql 反斜杠命令、COPY FROM STDIN 和需要超级用户的操作。数据表默认建在 public。现有业务代码须接受注入的数据源。Windows 新安装包已包含解压后的 PostgreSQL 运行库，安装时无需外部 tar。请用普通账户启动。从 1.4 系列或更早版本首次升级 PostgreSQL 项目时，请直接运行新版安装包，旧更新程序依赖原归档格式。本批未做 Windows 实机测试。
@@ -143,9 +143,14 @@ bin/pack -bundle local/group -id p-7365727669636501 -title 多服务示例 -dest
 
 在「构建与打包 → 最近导出」点「全部校验」，会逐一检查当前项目的全部导出记录。中途可取消。历史导出和构建记录不再因条数上限自动丢弃仍在磁盘上的产物，列表默认折叠展示，可按需展开查看。缺少 .sha256 且安装包仍与导出记录一致时，可点「补回校验文件」。工具会重新计算摘要并仅创建缺失文件，已存在的文件不会被覆盖。
 
-## 1.5.6 的数据与升级
+## 1.6.0 的双端打包与升级
 
-**旧版 Project2App 与 Runcask 1.5.4 / 1.5.5 升级路径**　Runcask 1.5.6 兼容旧版 Project2App 的无数据库实例状态、旧版单文件安装包解包（含 `Project2App.exe` 与 `Runcask.exe` 启动器格式校验）以及旧版 Ed25519 更新清单（`Project2App feed v1` 与 `project2app-mac-arm64`）。不同版本的升级方式如下：
+**Windows x64 打包工作台（v1.6.0 新增）**　在 Windows 10/11 上，解压 `Runcask-1.6.0-Windows-x64.zip` 双击 `Runcask-Studio.cmd`（或在源码根目录执行 `.\tools\build-windows.ps1` 后运行 `.\bin\studio.exe`）即可打开完整的图形打包工作台：
+- **模式自动区分**：可执行文件同级目录含 `app\manifest.json` 时以「已安装应用接收端」模式运行（数据位于 `%LOCALAPPDATA%\Runcask\<项目ID>`）；否则自动进入「打包工作台」模式（数据独立位于 `%LOCALAPPDATA%\Runcask-Studio`，也可通过 `--builder` 显式指定）。
+- **内置纯 Go 离线运行库下载与修复**：在 Windows 上点击「环境检查 → 自动配置缺失工具 / 备份异常文件并重新下载」，或在 PowerShell 运行 `.\bin\runcask.exe deps all` / `.\bin\runcask.exe deps -backup-corrupt jre.zip`，均由内置纯 Go 下载器完成 HTTPS 下载、SHA-256 校验与异常文件安全备份（无需 Bash / Homebrew），并自动解压便携 MySQL 8.4 / Garnet 缓存 / PostgreSQL 17 供 Windows 本机试导入与试运行。
+- **桌面原生交互**：支持原生文件夹选择窗口、资源管理器定位导出文件、系统托盘控制，以及安全将旧版本产物移入 Windows 回收站。
+
+**旧版 Project2App 与 Runcask 1.5.4 / 1.5.5 升级路径**　Runcask 1.6.0 兼容旧版 Project2App 的无数据库实例状态、旧版单文件安装包解包（含 `Project2App.exe` 与 `Runcask.exe` 启动器格式校验）以及旧版 Ed25519 更新清单（`Project2App feed v1` 与 `project2app-mac-arm64`）。不同版本的升级方式如下：
 - **Windows 接收端**：改名前的 `Project2App` 客户端请直接运行新版 Runcask `.exe` 安装包完成一次性迁移。安装器会自动检测 `%LOCALAPPDATA%\Project2App\<项目ID>`，先校验兼容性并创建冷备份，再经校验迁移数据、备份和更新订阅到 `%LOCALAPPDATA%\Runcask\<项目ID>`（若新旧目录同时存在数据，或迁移中断后新目录数据缺失/与迁移记录不一致，将中止自动恢复并提示可用归档和备份路径，绝不覆盖业务数据）。迁移后或 `Runcask 1.5.4+` Windows 客户端均可继续使用在线自动更新。
 - **Mac 构建端（从 `Project2App` 或 `Runcask 1.5.4` 升级）**：由于改名前 `Project2App` 使用旧签名前缀，而 `Runcask 1.5.4` 的更新器仅校验固定 17 项文件清单（未包含后续新增的 `tools/windows-deps.sh`），两者均无法直接自动升级到标准 `Runcask-1.5.6-Mac.zip`。建议完整解压新版 `Runcask-1.5.6-Mac.zip` 并打开 `Runcask.app` 完成手动替换：工作台会自动沿用 `~/Library/Application Support/Runcask/`（或旧 `Project2App/`）下的项目清单、运行库、密钥以及最近一次明确的更新偏好（若此前已取消订阅则不会自动重新开启；历史目录自动安装开关不一致时默认关闭自动安装）；如需沿用旧解压目录里的历史构建和安装包，请将旧目录的 `local/exports/` 复制到新目录再点「环境检查 → 重新检查」。若发布方需要让 `Runcask 1.5.4` Mac 客户端直接在线自动升级到 `1.5.6`，可使用 `python3 -B tools/mac-release.py --compat-154` 生成兼容 1.5.4 清单布局的过渡分发包（该包将 `windows-deps.sh` 封装在已签名的 `Runcask.app/Contents/Resources/` 内，工作台一键修复同样可用）。由于同版本号 `1.5.6` 的过渡包与标准包内容不同且更新发布器启用防降级校验，发布方应分别维护两个独立更新清单（例如面向 `1.5.4` 用户的 `update-mac-compat154.json` 和面向 `1.5.5+` 用户的 `update-mac.json`）；后续发布 `1.5.7` 及更高版本时，两个清单即可统一指向标准分发包。
 - **Mac 构建端（从 `Runcask 1.5.5` 及以后升级）**：`Runcask 1.5.5` Mac 客户端可直接在线自动升级至标准 `Runcask-1.5.6-Mac.zip`。自 `v1.5.6` 起，Mac 更新器改为按 `distribution.json` 清单动态核验与原子替换受管文件，后续版本增删受管脚本均支持直接自动升级与失败回滚。

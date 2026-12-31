@@ -6,15 +6,15 @@
   </picture>
 </p>
 
-> **把本地 Java 后端 / 全栈项目，在 macOS 上一键打包成可独立运行、数据留存本机的 Windows x64 单文件 `.exe` 安装包。**
+> **把本地 Java 后端 / 全栈项目，在 macOS 或 Windows 上一键打包成可独立运行、数据留存本机的 Windows x64 单文件 `.exe` 安装包。**
 
-[![Version](https://img.shields.io/badge/version-1.5.6-18181b.svg)](#当前状态与适用范围)
+[![Version](https://img.shields.io/badge/version-1.6.0-18181b.svg)](#当前状态与适用范围)
 [![Go](https://img.shields.io/badge/Go-1.25%2B%20stdlib%20only-00add8.svg)](#从源码构建)
-[![Platform](https://img.shields.io/badge/Builder-macOS%2013%2B-333333.svg)](#当前状态与适用范围)
+[![Platform](https://img.shields.io/badge/Builder-macOS%20%26%20Windows%20x64-333333.svg)](#当前状态与适用范围)
 [![Target](https://img.shields.io/badge/Target-Windows%20x64-0078d4.svg)](#当前状态与适用范围)
 [![License](https://img.shields.io/badge/License-MIT-10695c.svg)](LICENSE)
 
-Runcask 是一个**零外部 Go 依赖（纯 Go 标准库 + 原生 macOS `WKWebView` 壳）**的桌面打包工作台与命令行工具链。它能够自动扫描、编译、审计并封装 Maven / Gradle / 可执行 JAR & WAR 工程，按需内嵌精简运行库（JRE、MySQL 8.4 / PostgreSQL 17 / H2 / SQLite、Garnet 缓存），生成面向接收方 Windows 电脑的自解压图形安装包（`.exe`），启动后在接收方本机运行真实服务并将数据持久化在本地。
+Runcask 是一个**零外部 Go 依赖（纯 Go 标准库 + 原生桌面壳/托盘）**的跨平台打包工作台与命令行工具链。无论在 **macOS** 还是 **Windows x64** 上，它都能自动扫描、编译、审计并封装 Maven / Gradle / 可执行 JAR & WAR 工程，按需内嵌精简运行库（JRE、MySQL 8.4 / PostgreSQL 17 / H2 / SQLite、Garnet 缓存），生成面向接收方 Windows 电脑的自解压图形安装包（`.exe`），启动后在接收方本机运行真实服务并将数据持久化在本地。
 
 <p align="center">
   <img src="docs/screenshots/overview-light.png" alt="Runcask 亮色外观" width="49%">
@@ -62,13 +62,15 @@ Runcask 是一个**零外部 Go 依赖（纯 Go 标准库 + 原生 macOS `WKWebV
 
 ## 当前状态与适用范围
 
-- **版本**：`v1.5.6`
+- **版本**：`v1.6.0`
+- **双端打包工作台（macOS + Windows x64）**：
+  - **macOS 构建端**：已在 Apple Silicon macOS 完成端到端构建、试导入、WebKit 工作台全流程、并发竞争检测与真实旧版在线升级验证（同时编译 Apple Silicon 与 Intel 双架构通用二进制）。
+  - **Windows x64 构建端（v1.6.0 新增）**：现在可以直接在 Windows 10/11 上原生构建并打开打包工作台（`.\tools\build-windows.ps1` 后运行 `bin\studio.exe`，或解压 `Runcask-1.6.0-Windows-x64.zip` 双击 `Runcask-Studio.cmd`），通过内置纯 Go 下载器（`bin\runcask.exe deps` 或界面一键配置）下载校验离线运行库、在 Windows 本机预览/试导入并导出单文件 `.exe` 安装包；工作台自动按是否存在 `app/manifest.json` 区分「打包工作台（`%LOCALAPPDATA%\Runcask-Studio`）」与「已安装应用接收端（`%LOCALAPPDATA%\Runcask\<项目ID>`）」。Windows 打包端与接收端均待在真实 Windows 10/11 电脑完成实机验收（验收清单见 [docs/WINDOWS_QA.md](docs/WINDOWS_QA.md)）。
+  - **下一阶段路线图（v1.7.0 规划）**：支持从 macOS / Windows 导出面向 macOS 接收端的独立应用安装包。
 - **从旧版升级与迁移**：
-  - **改名前 `Project2App` 用户**：请完成一次性手动过渡——Windows 直接运行新版 Runcask `.exe` 安装包自动备份并迁移旧数据至 `%LOCALAPPDATA%\Runcask\<项目ID>`；macOS 完整解压 `Runcask-1.5.6-Mac.zip` 打开 `Runcask.app`（自动沿用原数据目录中的项目清单、运行库和密钥，如需保留旧构建与导出包请复制旧目录 `local/exports/`）。
-  - **`Runcask 1.5.4` Mac 用户**：由于 1.5.4 更新器使用固定 17 项文件清单（未包含后续新增的 `tools/windows-deps.sh`），无法直接在线自动升级到标准 `1.5.5` / `1.5.6` 分发包；请手动解压 `Runcask-1.5.6-Mac.zip` 替换，或使用发布方通过 `python3 -B tools/mac-release.py --compat-154` 生成的 1.5.4 兼容过渡包（需单独使用如 `update-mac-compat154.json` 清单，与面向 `1.5.5+` 的 `update-mac.json` 分开）自动升至 `v1.5.6`（升至 `v1.5.6` 后将启用清单驱动更新器，后续 `1.5.7+` 均可统一指向标准包直接自动升级）。
-  - **`Runcask 1.5.5` 及以后用户**：Mac 1.5.5 客户端可直接在线自动升级至标准 `Runcask-1.5.6-Mac.zip`；Windows Runcask 1.5.4+ 客户端支持直接在线自动更新。
-- **构建端（macOS）**：已在 **Apple Silicon macOS** 完成端到端构建、试导入、WebKit 工作台全流程、并发竞争检测与分发包验证。工具同时编译 Apple Silicon 与 Intel 双架构通用二进制，Intel 硬件完整启动尚待实机验证。
-- **接收端（Windows x64）**：`studio.exe` 与 `setup-stub.exe` 已完成交叉编译、PE 资源核验与试解压校验，**尚待在真实 Windows 10/11 电脑上完成实机验收**（验收步骤见 [docs/WINDOWS_QA.md](docs/WINDOWS_QA.md)）。
+  - **改名前 `Project2App` 用户**：请完成一次性手动过渡——Windows 接收端直接运行新版 Runcask `.exe` 安装包自动备份并迁移旧数据至 `%LOCALAPPDATA%\Runcask\<项目ID>`；macOS 完整解压 `Runcask-1.6.0-Mac.zip` 打开 `Runcask.app`（自动沿用原数据目录中的项目清单、运行库和密钥，如需保留旧构建与导出包请复制旧目录 `local/exports/`）。
+  - **`Runcask 1.5.4` Mac 用户**：由于 1.5.4 更新器使用固定 17 项文件清单（未包含后续新增的 `tools/windows-deps.sh`），无法直接在线自动升级到标准 `1.5.5+` 分发包；请手动解压 `Runcask-1.6.0-Mac.zip` 替换，或使用发布方通过 `python3 -B tools/mac-release.py --compat-154` 生成的 1.5.4 兼容过渡包（需单独使用如 `update-mac-compat154.json` 清单，与面向 `1.5.5+` 的 `update-mac.json` 分开）自动升级。
+  - **`Runcask 1.5.5+` 用户**：Mac 1.5.5+ 客户端可直接在线自动升级至标准 `Runcask-1.6.0-Mac.zip`；Windows 接收端 Runcask 1.5.4+ 客户端支持直接在线自动更新。
 - **系统签名说明**：默认构建使用本地签名（未提交 Apple 公证 / 未做 Windows 代码签名），换机首次运行可能触发 Gatekeeper 或 Windows SmartScreen 提示；正式分发可通过环境变量配置代码签名与公证参数（详见 [PORTABLE.md](PORTABLE.md#发布前检查)）。
 
 ---
@@ -77,11 +79,32 @@ Runcask 是一个**零外部 Go 依赖（纯 Go 标准库 + 原生 macOS `WKWebV
 
 ### 环境要求（从源码构建）
 
-- macOS 13 或更高版本（带 Xcode Command Line Tools：`swiftc`、`codesign`、`lipo`）
-- Go 1.25 或更高版本
-- Python 3（用于运行库清单校验与打包脚本）
+- **macOS**：macOS 13+（带 Xcode Command Line Tools：`swiftc`、`codesign`、`lipo`）、Go 1.25+、Python 3
+- **Windows x64**：Windows 10 / 11 x64、Go 1.25+（无需 CGO 或 C 编译器；内置纯 Go 下载器，无需 Bash）
 
-### 1. 校验清单并构建桌面工作台与全部 CLI
+### 1A. 在 Windows x64 上构建并启动打包工作台
+
+```powershell
+# 1. 编译全套 Windows x64 工具链（bin\runcask.exe / pack.exe / studio.exe / setup-stub.exe）
+.\tools\build-windows.ps1
+
+# 2. 使用内置纯 Go 下载器准备离线运行库（自动校验 SHA-256，无需 Bash）
+.\bin\runcask.exe deps jre.zip gradle sqlite
+.\bin\runcask.exe doctor -db sqlite -sql seeds/visits.sql examples/gradle-shop
+
+# 3. 启动图形打包工作台（自动进入打包模式，数据独立保存在 %LOCALAPPDATA%\Runcask-Studio）
+.\bin\studio.exe
+```
+
+命令行快速打包示例（PowerShell）：
+
+```powershell
+New-Item -ItemType Directory -Force -Path local\exports | Out-Null
+.\bin\runcask.exe build -offline -db sqlite -sql seeds/visits.sql -out local\counter examples\gradle-shop
+.\bin\pack.exe -bundle local\counter -id p-677261646c653137 -title 本地计数器 -version 1.0.0 -dest local\exports\Counter.exe
+```
+
+### 1B. 在 macOS 上校验清单并构建桌面工作台与全部 CLI
 
 ```bash
 # 核对 25 项第三方运行库与组件 SHA-256 清单
@@ -134,11 +157,12 @@ bin/pack -bundle local/counter -id p-677261646c653137 -title 本地计数器 -ve
 bash tools/windows-deps.sh all
 bin/runcask doctor -full
 
-# 本地临时签名分发包
-python3 -B tools/mac-release.py --local local/exports/Runcask-1.5.6-Mac.zip
+# 本地临时签名 Mac 分发包与 Windows x64 便携打包工作台
+python3 -B tools/mac-release.py --local local/exports/Runcask-1.6.0-Mac.zip
+python3 -B tools/win-release.py local/exports/Runcask-1.6.0-Windows-x64.zip
 
 # 使用 WebKit 自动走完向导、SQL 预览、打包、校验与服务启停验证
-python3 -B tools/ui-smoke.py local/exports/Runcask-1.5.6-Mac.zip
+python3 -B tools/ui-smoke.py local/exports/Runcask-1.6.0-Mac.zip
 ```
 
 ---

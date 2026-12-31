@@ -16,7 +16,7 @@ def run(*args):
     subprocess.run([str(a) for a in args], check=True)
 
 
-def create(destination, local, identity, profile, compat_154=False):
+def create(destination, local, identity, profile, compat_154=False, lite=False):
     run("python3", "-B", BASE / "tools/check-runtimes.py")
     output = destination.resolve()
     checksum = output.with_name(output.name + ".sha256")
@@ -41,8 +41,9 @@ def create(destination, local, identity, profile, compat_154=False):
                  "tools/java-runtimes.sh", "tools/portable.sh", "PORTABLE.md"]
         if not compat_154:
             files.append("tools/windows-deps.sh")
-        for component in ["jre.zip", "mysql.zip", "dotnet.zip", "win-x64-based-readytorun.zip"]:
-            files.append("Windows-C2C/deps/" + component)
+        if not lite:
+            for component in ["jre.zip", "mysql.zip", "dotnet.zip", "win-x64-based-readytorun.zip"]:
+                files.append("Windows-C2C/deps/" + component)
         for name in files:
             source = BASE / name
             if source.is_symlink() or not source.is_file():
@@ -120,5 +121,8 @@ if __name__ == "__main__":
     choice.add_argument("--identity", help="钥匙串中的 Developer ID Application 身份")
     cli.add_argument("--notarize", metavar="KEYCHAIN_PROFILE", help="明确提交到 Apple 公证服务")
     cli.add_argument("--compat-154", action="store_true", help="生成兼容 Runcask 1.5.4 旧更新器清单布局的过渡分发包")
+    cli.add_argument("--lite", action="store_true", help="精简便携版：不含离线运行库，首次使用由工作台或 runcask deps 按需下载并校验 SHA-256")
     args = cli.parse_args()
-    create(args.destination, args.local, args.identity, args.notarize, args.compat_154)
+    if args.compat_154 and args.lite:
+        raise SystemExit("--compat-154 与 --lite 不能同时使用")
+    create(args.destination, args.local, args.identity, args.notarize, args.compat_154, args.lite)

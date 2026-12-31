@@ -14,6 +14,7 @@ import (
 	"runcask/internal/jvm"
 	"runcask/internal/probe"
 	"runcask/internal/release"
+	"runcask/internal/runtimefetch"
 	"runtime"
 	"slices"
 	"strings"
@@ -28,6 +29,43 @@ type check struct {
 func regular(path string) bool {
 	st, e := os.Stat(path)
 	return e == nil && st.Mode().IsRegular() && st.Size() > 0
+}
+func pathWithinDir(path, dir, goos string) bool {
+	if path == "" || dir == "" {
+		return false
+	}
+	cleanPath := filepath.Clean(path)
+	cleanDir := filepath.Clean(dir)
+	if goos == "windows" {
+		cleanPath = strings.ToLower(cleanPath)
+		cleanDir = strings.ToLower(cleanDir)
+	}
+	return cleanPath == cleanDir || strings.HasPrefix(cleanPath, cleanDir+string(os.PathSeparator))
+}
+func checkPortableRuntime(c *check, item, portableDir, goos string) {
+	if c.OK && !pathWithinDir(c.Info, portableDir, goos) {
+		return
+	}
+	verr := runtimefetch.VerifyUnpackedForOS(context.Background(), item, portableDir, goos)
+	if verr == nil || errors.Is(verr, runtimefetch.ErrNotInstalled) {
+		return
+	}
+	c.OK = false
+	c.Corrupt = true
+	baseDir := portableDir
+	switch item {
+	case "win-mysql-preview":
+		baseDir = filepath.Join(portableDir, "mysql84")
+	case "win-cache-preview":
+		baseDir = filepath.Join(portableDir, "garnet")
+	case "postgresql":
+		baseDir = filepath.Join(portableDir, "pg17")
+	case "gradle":
+		baseDir = filepath.Join(portableDir, "gradle-8.14.3")
+	case "gradle9":
+		baseDir = filepath.Join(portableDir, "gradle-9.2.1")
+	}
+	c.Info = baseDir + "（" + verr.Error() + "）"
 }
 func (s *studio) checks() []check { return s.checksFor(false) }
 func (s *studio) checksFor(compiling bool) []check {
@@ -90,10 +128,14 @@ func (s *studio) checksFor(compiling bool) []check {
 			}
 		}
 		p, e := exec.LookPath(binary)
+		c := check{"构建", name, p, e == nil, false}
 		if e != nil {
-			p = "请安装并加入 PATH，再重新打开工作台"
+			c.Info = "请安装并加入 PATH，再重新打开工作台"
 		}
-		result = append(result, check{"构建", name, p, e == nil, false})
+		if name == "gradle" || name == "gradle9" {
+			checkPortableRuntime(&c, name, jvm.Portable(), runtime.GOOS)
+		}
+		result = append(result, c)
 	}
 	files := []check{
 
@@ -105,23 +147,28 @@ func (s *studio) checksFor(compiling bool) []check {
 		rt = s.v.Runtime
 	}
 	if needJDK {
-		files = append(files, check{"构建", fmt.Sprintf("JDK %d", scan.JVM()), filepath.Join(jvm.Home(scan.JVM(), s.cfg.JavaHome), "bin/javac"), false, false})
+		files = append(files, check{"构建", fmt.Sprintf("JDK %d", scan.JVM()), jvm.Bin(jvm.Home(scan.JVM(), s.cfg.JavaHome), "javac"), false, false})
 	}
-	files = append(files, check{"运行", fmt.Sprintf("Java %d", rt.JVM()), filepath.Join(jvm.Home(rt.JVM(), s.cfg.JavaHome), "bin/java"), false, false})
+	files = append(files, check{"运行", fmt.Sprintf("Java %d", rt.JVM()), jvm.Bin(jvm.Home(rt.JVM(), s.cfg.JavaHome), "java"), false, false})
 	mysql, cache := rt.MySQL(), rt.Adapt == nil || rt.Redis
 	if rt.PostgreSQL() {
+		pgHome := filepath.Join(jvm.Portable(), "pg17")
 		for _, exe := range []string{"initdb", "postgres", "pg_ctl"} {
-			files = append(files, check{"运行", "PostgreSQL 17", filepath.Join(jvm.Portable(), "pg17", "bin", exe), false, false})
+			files = append(files, check{"运行", "PostgreSQL 17", jvm.Bin(pgHome, exe), false, false})
 		}
 		files = append(files, check{"导出", "pg17-windows.txz", filepath.Join(jvm.Portable(), "pg17-windows.txz"), false, false})
 	}
 	if mysql {
 		for _, name := range []string{"mysql", "mysqld"} {
-			files = append(files, check{"运行", name, filepath.Join(s.cfg.MySQLHome, "bin", name), false, false})
+			files = append(files, check{"运行", name, jvm.Bin(s.cfg.MySQLHome, name), false, false})
 		}
 	}
 	if cache {
-		files = append(files, check{"运行", "Redis", s.cfg.Cache, false, false})
+		cacheLabel := "Redis"
+		if runtime.GOOS == "windows" {
+			cacheLabel = "Garnet 缓存"
+		}
+		files = append(files, check{"运行", cacheLabel, s.cfg.Cache, false, false})
 	}
 	jre := jvm.Windows(filepath.Join(s.base, "Windows-C2C/deps"), rt.JVM())
 	files = append(files, check{"导出", filepath.Base(jre), jre, false, false})
@@ -178,6 +225,18 @@ func (s *studio) checksFor(compiling bool) []check {
 			}
 		} else {
 			c.OK = executable(c.Info)
+			switch c.Label {
+			case "PostgreSQL 17":
+				checkPortableRuntime(&c, "postgresql", jvm.Portable(), runtime.GOOS)
+			case "mysql", "mysqld":
+				if runtime.GOOS == "windows" {
+					checkPortableRuntime(&c, "win-mysql-preview", jvm.Portable(), runtime.GOOS)
+				}
+			case "Garnet 缓存", "Redis":
+				if runtime.GOOS == "windows" {
+					checkPortableRuntime(&c, "win-cache-preview", jvm.Portable(), runtime.GOOS)
+				}
+			}
 		}
 		if strings.HasPrefix(c.Label, "JDK ") {
 			c.OK = c.OK && jvm.Matches(filepath.Dir(filepath.Dir(c.Info)), scan.JVM())
@@ -192,7 +251,7 @@ func (s *studio) checksFor(compiling bool) []check {
 		if !s.v.NeedsBuild && s.v.Runtime != nil {
 			need = append(slices.Clone(result), s.checksFor(true)...)
 		}
-		nativeJDK := runtime.GOARCH == "arm64" || runtime.GOARCH == "amd64"
+		nativeJDK := runtime.GOOS == "darwin" && (runtime.GOARCH == "arm64" || runtime.GOARCH == "amd64")
 		s.v.Install = repairPlan(need, nativeJDK)
 		s.v.CorruptInstall = corruptRepairPlan(need, nativeJDK)
 	}

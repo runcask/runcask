@@ -6,8 +6,10 @@ import (
 	"path/filepath"
 	"runcask/internal/detect"
 	"runcask/internal/jvm"
+	"runcask/internal/runtimefetch"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -207,5 +209,70 @@ func TestCorruptRuntimeBackupAndRedownload(t *testing.T) {
 	}
 	if slices.Contains(s.v.CorruptInstall, "jre.zip") {
 		t.Fatalf("jre.zip still listed in CorruptInstall after repair: %v", s.v.CorruptInstall)
+	}
+}
+
+func TestWindowsRepairPlanMapping(t *testing.T) {
+	cases := map[string]string{
+		"jre.zip":          "jre.zip",
+		"mysql.zip":        "mysql.zip",
+		"mysql":            "win-mysql-preview",
+		"mysqld":           "win-mysql-preview",
+		"Garnet 缓存":        "win-cache-preview",
+		"JDBC h2":          "h2",
+		"JDBC sqlite":      "sqlite",
+		"JDBC postgresql":  "postgresql",
+		"PostgreSQL 17":    "postgresql",
+		"pg17-windows.txz": "postgresql",
+		"gradle":           "gradle",
+		"gradle9":          "gradle9",
+		"JDK 17":           "",
+	}
+	for label, want := range cases {
+		if got := repairItemForOS(label, false, "windows"); got != want {
+			t.Fatalf("repairItemForOS(%q, windows) = %q, want %q", label, got, want)
+		}
+	}
+}
+
+func TestStudioPortableCorruptDetectionForWindows(t *testing.T) {
+	depsReal := filepath.Join("..", "..", "Windows-C2C", "deps")
+	for _, req := range []string{"mysql.zip", "dotnet.zip", "win-x64-based-readytorun.zip"} {
+		if _, err := os.Stat(filepath.Join(depsReal, req)); err != nil {
+			t.Skipf("requires local %s", req)
+		}
+	}
+	absDeps, err := filepath.Abs(depsReal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	portable := t.TempDir()
+	if err := runtimefetch.EnsureWinMySQLPreview(t.Context(), absDeps, portable, runtimefetch.Options{DepsDir: absDeps, PortableDir: portable}); err != nil {
+		t.Fatal(err)
+	}
+	if err := runtimefetch.EnsureWinCachePreview(t.Context(), absDeps, portable, runtimefetch.Options{DepsDir: absDeps, PortableDir: portable}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Corrupt mysqld.exe to 0 bytes -> checkPortableRuntime MUST mark Corrupt=true!
+	mysqld := filepath.Join(portable, "mysql84", "bin", "mysqld.exe")
+	if err := os.Truncate(mysqld, 0); err != nil {
+		t.Fatal(err)
+	}
+	cMySQL := check{Group: "运行", Label: "mysqld", Info: mysqld, OK: false}
+	checkPortableRuntime(&cMySQL, "win-mysql-preview", portable, "windows")
+	if cMySQL.OK || !cMySQL.Corrupt {
+		t.Fatalf("expected 0-byte mysqld.exe to be marked Corrupt, got %+v", cMySQL)
+	}
+
+	// 2. Delete Garnet's lua54.dll while GarnetServer.exe still exists -> MUST flip OK->false & Corrupt->true!
+	garnetExe := filepath.Join(portable, "garnet", "GarnetServer.exe")
+	if err := os.Remove(filepath.Join(portable, "garnet", "lua54.dll")); err != nil {
+		t.Fatal(err)
+	}
+	cCache := check{Group: "运行", Label: "Garnet 缓存", Info: garnetExe, OK: true}
+	checkPortableRuntime(&cCache, "win-cache-preview", portable, "windows")
+	if cCache.OK || !cCache.Corrupt || !strings.Contains(cCache.Info, "lua54.dll") {
+		t.Fatalf("expected missing lua54.dll to mark Garnet Corrupt, got %+v", cCache)
 	}
 }

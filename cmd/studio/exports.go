@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runcask/internal/release"
 	"strings"
@@ -38,12 +37,7 @@ func (s *studio) revealExport(name string) error {
 	if os.Getenv("P2A_OPEN_BROWSER") == "0" {
 		return nil
 	}
-	cmd := exec.Command("/usr/bin/open", "-R", path)
-	if e := cmd.Start(); e != nil {
-		return e
-	}
-	go cmd.Wait()
-	return nil
+	return revealPath(path)
 }
 
 var missingSide = errors.New("安装包内容一致，缺少校验文件")

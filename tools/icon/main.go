@@ -14,6 +14,15 @@ func main() {
 		verifyResources(os.Args[2])
 		return
 	}
+	if len(os.Args) == 4 && os.Args[1] == "--windows-syso" {
+		if os.Args[2] != "setup" && os.Args[2] != "studio" {
+			panic("unknown Windows program")
+		}
+		if e := writeWindowsCOFF(os.Args[2], os.Args[3]); e != nil {
+			panic(e)
+		}
+		return
+	}
 	if len(os.Args) == 3 && os.Args[1] == "--windows" {
 		if os.Args[2] != "setup" && os.Args[2] != "studio" {
 			panic("unknown Windows program")
