@@ -1,0 +1,129 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing Git tag to build and attach assets (e.g. v1.6.1)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    name: Build macOS Lite Release
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+          cache: true
+
+      - name: Verify & test on macOS
+        run: |
+          python3 -B tools/check-runtimes.py
+          go vet ./...
+          go test -count=1 ./...
+
+      - name: Build universal macOS bundle & Lite ZIP
+        run: |
+          bash tools/build-desktop.sh
+          codesign --verify --deep --strict Runcask.app
+          VER="$(./bin/runcask version)"
+          mkdir -p dist
+          python3 -B tools/mac-release.py --local --lite "dist/Runcask-${VER}-Mac-Lite.zip"
+          (cd dist && shasum -a 256 -c "Runcask-${VER}-Mac-Lite.zip.sha256")
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: dist/*
+
+  build-windows:
+    name: Build Windows x64 Lite Release
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+          cache: true
+
+      - name: Verify & test on Windows x64
+        shell: pwsh
+        run: |
+          python tools/check-runtimes.py
+          go vet ./...
+          go test -count=1 ./...
+
+      - name: Build Windows x64 suite & Lite ZIP
+        shell: pwsh
+        run: |
+          .\tools\build-windows.ps1
+          $ver = (& .\bin\runcask.exe version).Trim()
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          python tools/win-release.py --lite "dist/Runcask-${ver}-Windows-x64-Lite.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: dist/*
+
+  publish:
+    name: Publish GitHub Release
+    needs: [build-macos, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ inputs.tag || github.ref_name }}
+        run: |
+          ls -lh artifacts/
+          CHECKSUMS="$(cat artifacts/*.sha256)"
+          NOTES_FILE="$(mktemp)"
+          cat > "$NOTES_FILE" <<EOF
+          ## Runcask ${TAG_NAME}
+
+          Built and verified automatically on native **macOS** and **Windows x64** GitHub Actions runners.
+
+          ### Portable Lite Workbenches
+          - **Windows x64**: Unzip \`Runcask-*-Windows-x64-Lite.zip\` and run \`Runcask-Studio.cmd\` (or \`bin\studio.exe\`). Run \`.\bin\runcask.exe deps all\` or click **一键准备** in Studio to download SHA-256 verified offline runtimes.
+          - **macOS (Apple Silicon + Intel)**: Unzip \`Runcask-*-Mac-Lite.zip\` and open \`Runcask.app\`. Run \`bash tools/windows-deps.sh all\` or click **一键准备** in Studio for offline runtimes.
+
+          ### Unsigned Build Notice
+          - **macOS**: Verify SHA-256, then run \`xattr -dr com.apple.quarantine ./Runcask\` if Gatekeeper blocks unsigned builds.
+          - **Windows**: Verify SHA-256, then choose *More info -> Run anyway* if SmartScreen prompts.
+
+          ### SHA-256 Checksums
+          \`\`\`text
+          ${CHECKSUMS}
+          \`\`\`
+          EOF
+          PRE_FLAG=""
+          if [[ "$TAG_NAME" == *-* ]]; then
+            PRE_FLAG="--prerelease"
+          fi
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" artifacts/* --clobber
+          else
+            gh release create "$TAG_NAME" artifacts/* --title "Runcask ${TAG_NAME}" $PRE_FLAG --notes-file "$NOTES_FILE"
+          fi

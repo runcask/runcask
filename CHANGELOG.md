@@ -1,0 +1,34 @@
+# Changelog
+
+All notable changes to **Runcask** are documented in this file.
+
+## v1.6.1 (2026-12-31)
+
+- **Native Dual-Platform CI & Automated Releases**: Added GitHub Actions workflows (`.github/workflows/ci.yml` & `.github/workflows/release.yml`) running tests, static checks, clean builds, and portable Lite packaging on both `macos-latest` and `windows-latest`.
+- **Real-Time Download Progress**: Added throttled MiB / percentage / transfer speed progress reporting in `internal/runtimefetch` for both `runcask deps` CLI and Studio UI.
+- **Modern Windows Explorer Folder Picker**: Replaced legacy `FolderBrowserDialog` tree dialog with native COM `IFileOpenDialog` (`FOS_PICKFOLDERS`) on Windows, with automatic fallback.
+- **Open-Source Documentation**: Added English documentation (`README.en.md`), `CHANGELOG.md`, CI status badge, and updated GitHub repository metadata.
+
+## v1.6.0 (2026-12-31)
+
+- **Windows x64 Packaging Workbench**: Enabled full `builder` mode on Windows x64 via directory-identity detection (`app/manifest.json`), isolated `%LOCALAPPDATA%\Runcask-Studio` data root, native Windows tray/explorer/Recycle Bin integration, and portable Windows MySQL 8.4 / Garnet + .NET 10 / PostgreSQL 17 local preview.
+- **Pure-Go Runtime Downloader & Manifest Verification (`runcask deps`)**: Zero-dependency HTTPS + SHA-256 downloader with full unpacked directory `.runcask-manifest.json` verification (detecting missing DLLs, 0-byte binaries, and in-place tampering) and safe `-backup-corrupt` repair.
+- **Pure-Go Windows `.syso` Resource Generator**: Eliminated external `clang` dependency so `tools/build-windows.ps1` builds verified icon & PerMonitorV2 manifests cleanly on fresh Windows source checkouts.
+- **Windows Security & Rollback Hardening**:
+  - Replaced Unix `0077` permission bit checks with native Win32 DACL owner-only ACL verification for publisher keys and signing files.
+  - Fixed non-reversible Windows Recycle Bin retirement order (commits catalog while staging folder is locally restorable, rolling back both files and catalog on failure).
+- **Unified Gradle Wrapper Platform Detection**: Standardized `gradlew` vs `gradlew.bat` detection across scan, `runcask doctor`, Studio UI, and build execution.
+- **Lite Distribution Packaging**: Added `--lite` flag to `tools/mac-release.py` and `tools/win-release.py`.
+
+## v1.5.6 (2026-12-30)
+
+- **Manifest-Driven macOS Updater & 1.5.4 Compatibility Bridge**: Replaced hardcoded file list with `distribution.json`-driven swap/rollback and `--compat-154` transitional package support.
+- **Windows Migration Recovery Integrity**: Independently verifies `current` and `backups` digests on interrupted migration recovery.
+- **Exact Rational SQL Expression Evaluator**: Replaced `float64` with dialect-aware `math/big.Rat` arithmetic, fixed unclosed-parenthesis panic, and added fuzz tests (`FuzzSQLDestructiveDetection`).
+- **Corrupt Runtime Backup & Redownload**: Added `--backup-corrupt` / `P2A_BACKUP_CORRUPT=1` and Studio corruption state reporting.
+- **Resilient Manifest Registry & Update Preference Inheritance**: Fixed nil-map panic on `null` `known-manifests.json` and multi-directory macOS update preference drift.
+
+## v1.5.5 (2026-12-29)
+
+- Rebranded to **Runcask** with deep teal (`#10695C`) brand identity and full legacy `Project2App` backward compatibility (no-DB state digests, Windows data migration, legacy EXE unpacker, transitional update feed signatures).
+- Added `runcask doctor` environment diagnostics and `tools/windows-deps.sh`.

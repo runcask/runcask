@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: macOS (arm64/x64 + Cross-Windows)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+          cache: true
+
+      - name: Verify runtime SHA-256 manifest
+        run: python3 -B tools/check-runtimes.py
+
+      - name: Static checks (macOS + Windows cross-vet)
+        run: |
+          go vet ./...
+          GOOS=windows GOARCH=amd64 go vet ./...
+          GOOS=windows GOARCH=amd64 go build ./...
+
+      - name: Unit tests
+        run: go test -count=1 ./...
+
+      - name: Race detector on core packages
+        run: go test -race -count=1 ./internal/disk ./internal/detect ./internal/jvm ./internal/build ./internal/runtimefetch ./internal/update ./internal/probe ./cmd/studio ./cmd/builder ./cmd/pack
+
+      - name: Build Runcask.app + universal CLI + Windows x64 binaries
+        run: |
+          bash tools/build-desktop.sh
+          codesign --verify --deep --strict Runcask.app
+
+      - name: Package & verify Mac Lite distribution
+        run: |
+          mkdir -p dist
+          python3 -B tools/mac-release.py --local --lite dist/Runcask-Mac-Lite.zip
+          (cd dist && shasum -a 256 -c Runcask-Mac-Lite.zip.sha256)
+
+  windows:
+    name: Windows x64 (Native Build & Tests)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+          cache: true
+
+      - name: Verify runtime SHA-256 manifest
+        shell: pwsh
+        run: python tools/check-runtimes.py
+
+      - name: Static checks
+        shell: pwsh
+        run: go vet ./...
+
+      - name: Native Windows unit tests (Win32 ACL, COM picker, Gradle Wrapper, rollback)
+        shell: pwsh
+        run: go test -count=1 ./...
+
+      - name: Clean-source native Windows build & PE resource verification
+        shell: pwsh
+        run: |
+          .\tools\build-windows.ps1
+          .\bin\runcask.exe version
+
+      - name: Package & verify Windows x64 Lite distribution
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          python tools/win-release.py --lite dist/Runcask-Windows-x64-Lite.zip
+          $line = (Get-Content dist/Runcask-Windows-x64-Lite.zip.sha256).Trim().Split(" ", [System.StringSplitOptions]::RemoveEmptyEntries)
+          $got = (Get-FileHash -Algorithm SHA256 dist/Runcask-Windows-x64-Lite.zip).Hash.ToLowerInvariant()
+          if ($got -ne $line[0].ToLowerInvariant()) { throw "SHA-256 mismatch: $got != $($line[0])" }
+          Write-Host "Windows Lite ZIP SHA-256 verified: $got"

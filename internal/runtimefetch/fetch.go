@@ -204,7 +204,61 @@ func backupExisting(target string) (string, error) {
 	return "", errors.New("无法生成异常文件备份名")
 }
 
-func downloadVerified(ctx context.Context, stageDir string, spec artifactSpec) (string, error) {
+type progressTracker struct {
+	name      string
+	total     int64
+	written   int64
+	started   time.Time
+	lastEmit  time.Time
+	minPeriod time.Duration
+	emit      func(string)
+}
+
+func newProgressTracker(name string, total int64, emit func(string)) *progressTracker {
+	now := time.Now()
+	return &progressTracker{
+		name:      name,
+		total:     total,
+		started:   now,
+		lastEmit:  now,
+		minPeriod: time.Second,
+		emit:      emit,
+	}
+}
+
+func formatDownloadProgress(name string, written, total int64, elapsed time.Duration) string {
+	doneMiB := float64(written) / (1 << 20)
+	speed := ""
+	if secs := elapsed.Seconds(); secs >= 0.25 && written > 0 {
+		speed = fmt.Sprintf("，%.1f MiB/s", doneMiB/secs)
+	}
+	if total > 0 {
+		pct := min(100, int(written*100/total))
+		totalMiB := float64(total) / (1 << 20)
+		return fmt.Sprintf("正在下载 %s：%.1f / %.1f MiB（%d%%%s）", name, doneMiB, totalMiB, pct, speed)
+	}
+	return fmt.Sprintf("正在下载 %s：%.1f MiB%s", name, doneMiB, speed)
+}
+
+func (p *progressTracker) Write(b []byte) (int, error) {
+	p.written += int64(len(b))
+	if p.emit != nil {
+		now := time.Now()
+		if now.Sub(p.lastEmit) >= p.minPeriod {
+			p.lastEmit = now
+			p.emit(formatDownloadProgress(p.name, p.written, p.total, now.Sub(p.started)))
+		}
+	}
+	return len(b), nil
+}
+
+func (p *progressTracker) Finish() {
+	if p.emit != nil && p.written > 0 {
+		p.emit(formatDownloadProgress(p.name, p.written, p.total, time.Since(p.started)))
+	}
+}
+
+func downloadVerified(ctx context.Context, stageDir string, spec artifactSpec, logf func(string)) (string, error) {
 	dst := filepath.Join(stageDir, spec.Name)
 	// Support local offline mirror directory via P2A_DOWNLOADS.
 	if mirror := os.Getenv("P2A_DOWNLOADS"); mirror != "" {
@@ -264,7 +318,8 @@ func downloadVerified(ctx context.Context, stageDir string, spec artifactSpec) (
 			return "", err
 		}
 		h := sha256.New()
-		_, copyErr := stream.Copy(ctx, io.MultiWriter(f, h), resp.Body)
+		prog := newProgressTracker(spec.Name, resp.ContentLength, logf)
+		_, copyErr := stream.Copy(ctx, io.MultiWriter(f, h, prog), resp.Body)
 		closeErr := errors.Join(resp.Body.Close(), f.Sync(), f.Close())
 		if copyErr != nil || closeErr != nil {
 			_ = os.Remove(dst)
@@ -272,6 +327,7 @@ func downloadVerified(ctx context.Context, stageDir string, spec artifactSpec) (
 			time.Sleep(time.Duration(attempt+1) * time.Second)
 			continue
 		}
+		prog.Finish()
 		got := hex.EncodeToString(h.Sum(nil))
 		if got != spec.SHA256 {
 			_ = os.Remove(dst)
@@ -324,7 +380,7 @@ func ensureArchiveFile(ctx context.Context, dir string, spec artifactSpec, opts 
 	defer os.RemoveAll(stage)
 
 	opts.log("正在下载并校验 " + spec.Name)
-	staged, err := downloadVerified(ctx, stage, spec)
+	staged, err := downloadVerified(ctx, stage, spec, opts.log)
 	if err != nil {
 		return err
 	}
@@ -645,7 +701,7 @@ func ensureGradle(ctx context.Context, portableDir string, spec artifactSpec, op
 
 	opts.log("正在下载并校验 " + spec.Name)
 	zipSpec := artifactSpec{Name: spec.Name + "-bin.zip", URL: spec.URL, SHA256: spec.SHA256}
-	stagedZip, err := downloadVerified(ctx, stage, zipSpec)
+	stagedZip, err := downloadVerified(ctx, stage, zipSpec, opts.log)
 	if err != nil {
 		return err
 	}
@@ -704,7 +760,7 @@ func ensurePostgreSQL(ctx context.Context, portableDir string, opts Options) err
 		}
 		defer os.RemoveAll(stage)
 		opts.log("正在下载并校验 PostgreSQL 17 Windows 运行库")
-		jarPath, err := downloadVerified(ctx, stage, pgWinJarSpec)
+		jarPath, err := downloadVerified(ctx, stage, pgWinJarSpec, opts.log)
 		if err != nil {
 			return err
 		}

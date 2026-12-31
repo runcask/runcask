@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPrepareBackupCorruptWithLocalFixture(t *testing.T) {
@@ -170,5 +171,28 @@ func TestUnpackedMySQLZeroByteAndGarnetMissingDLLRepair(t *testing.T) {
 	}
 	if err := VerifyUnpackedForOS(t.Context(), "win-cache-preview", portable, "windows"); err == nil || errors.Is(err, ErrNotInstalled) {
 		t.Fatalf("expected hash mismatch error for tampered lua54.dll, got %v", err)
+	}
+}
+
+func TestDownloadProgressFormattingAndThrottling(t *testing.T) {
+	known := formatDownloadProgress("mysql.zip", 50<<20, 150<<20, 5*time.Second)
+	if !strings.Contains(known, "mysql.zip") || !strings.Contains(known, "50.0 / 150.0 MiB") || !strings.Contains(known, "33%") || !strings.Contains(known, "10.0 MiB/s") {
+		t.Fatalf("unexpected known-size progress format: %q", known)
+	}
+	unknown := formatDownloadProgress("jre.zip", 12<<20, -1, 2*time.Second)
+	if !strings.Contains(unknown, "12.0 MiB") || !strings.Contains(unknown, "6.0 MiB/s") {
+		t.Fatalf("unexpected unknown-size progress format: %q", unknown)
+	}
+	var msgs []string
+	tr := newProgressTracker("test.zip", 10<<20, func(s string) { msgs = append(msgs, s) })
+	tr.minPeriod = time.Hour
+	_, _ = tr.Write(make([]byte, 1<<20))
+	_, _ = tr.Write(make([]byte, 1<<20))
+	if len(msgs) != 0 {
+		t.Fatalf("expected throttled progress before minPeriod, got %v", msgs)
+	}
+	tr.Finish()
+	if len(msgs) != 1 || !strings.Contains(msgs[0], "2.0 / 10.0 MiB") {
+		t.Fatalf("expected final progress emission, got %v", msgs)
 	}
 }
