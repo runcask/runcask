@@ -6,8 +6,14 @@ import json
 import os
 import re
 import shutil
+import sys
 import tempfile
 import zipfile
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 BASE = Path(__file__).resolve().parent.parent
 
@@ -23,7 +29,7 @@ def read_tool_version():
 def create(destination, lite=False):
     # Verify runtime SHA-256 manifest consistency first.
     import subprocess
-    subprocess.run(["python3", "-B", str(BASE / "tools/check-runtimes.py")], check=True)
+    subprocess.run([sys.executable, "-B", str(BASE / "tools/check-runtimes.py")], check=True)
     output = destination.resolve()
     checksum = output.with_name(output.name + ".sha256")
     if output.suffix != ".zip" or output.exists() or checksum.exists():

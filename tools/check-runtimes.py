@@ -1,7 +1,13 @@
 """Validate pinned values in the self-contained downloaders and Go installers."""
 import json
 import re
+import sys
 from pathlib import Path
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 ROOT = Path(__file__).resolve().parent.parent
 HASH = re.compile(r"\b[0-9a-f]{64}\b")
@@ -46,7 +52,7 @@ def check(manifest):
         for part in ("pg17-windows.txz", "pg17-windows-tree"):
             if components[part]["version"] != version:
                 raise ValueError("PostgreSQL 的压缩包与解压清单版本不同")
-    home = (ROOT / "internal/jvm/home.go").read_text()
+    home = (ROOT / "internal/jvm/home.go").read_text(encoding="utf-8")
     for key in ("gradle", "gradle9"):
         release = "gradle-" + components[key]["version"]
         if release not in portable or release not in home:
@@ -57,4 +63,4 @@ def check(manifest):
 
 
 if __name__ == "__main__":
-    check(json.loads((ROOT / "tools/runtimes.json").read_text()))
+    check(json.loads((ROOT / "tools/runtimes.json").read_text(encoding="utf-8")))
