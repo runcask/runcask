@@ -44,6 +44,14 @@ func writeTestMacBundle(t *testing.T, dir string) {
 	if _, err := mf.Write([]byte("Manifest-Version: 1.0\nMain-Class: demo.App\n")); err != nil {
 		t.Fatal(err)
 	}
+	cls, err := zw.Create("demo/App.class")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Minimal Java 17 class header: CAFEBABE, minor=0, major=61 (Java 17).
+	if _, err := cls.Write([]byte{0xca, 0xfe, 0xba, 0xbe, 0x00, 0x00, 0x00, 61}); err != nil {
+		t.Fatal(err)
+	}
 	if err := zw.Close(); err != nil {
 		t.Fatal(err)
 	}
