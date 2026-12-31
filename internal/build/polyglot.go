@@ -28,6 +28,17 @@ func hasPythonRequirements(reqPath string) bool {
 	return false
 }
 
+func polyglotExcludeFrontend(a *detect.Plan) string {
+	if a == nil || a.Frontend == "" || (a.Backend != "" && a.Backend != ".") {
+		return ""
+	}
+	rel := filepath.ToSlash(filepath.Clean(a.Frontend))
+	if rel == "." || strings.HasPrefix(rel, "..") {
+		return ""
+	}
+	return rel
+}
+
 func buildPythonBundle(ctx context.Context, back, dest string, rep *Report, p detect.Project, o Options, run func(string, []string, string) error) error {
 	o.mark(4, "准备 Python 应用与依赖")
 	pyExe := jvm.FindPython()
@@ -37,7 +48,7 @@ func buildPythonBundle(ctx context.Context, back, dest string, rep *Report, p de
 	rep.Maven = version(ctx, pyExe, back)
 
 	appDst := filepath.Join(dest, "python-app")
-	if err := copyPolyglotTree(ctx, back, appDst, false); err != nil {
+	if err := copyPolyglotTree(ctx, back, appDst, false, polyglotExcludeFrontend(p.Adapt)); err != nil {
 		return err
 	}
 
@@ -129,19 +140,108 @@ func buildNodeBundle(ctx context.Context, back, dest string, rep *Report, p dete
 
 	o.mark(5, "检查 Node.js 启动入口并收集发布文件")
 	appDst := filepath.Join(dest, "node-app")
-	if err := copyPolyglotTree(ctx, back, appDst, true); err != nil {
+	if err := copyPolyglotTree(ctx, back, appDst, true, polyglotExcludeFrontend(a)); err != nil {
 		return err
 	}
 	rep.StartClass = a.StartFile
 	return checkPolyglotBundle(dest, p)
 }
 
+func isWithinDir(baseReal, targetReal string) bool {
+	rel, err := filepath.Rel(baseReal, targetReal)
+	return err == nil && filepath.IsLocal(rel)
+}
+
+func copyFileIfAbsent(ctx context.Context, src, dst string) error {
+	if _, err := os.Lstat(dst); err == nil {
+		return nil
+	}
+	return copyOne(ctx, src, dst)
+}
+
+// copyResolvedNodeDir materializes a symlinked package directory inside node_modules
+// (such as pnpm's node_modules/<pkg> -> .pnpm/...) into regular files with cycle and
+// confinement protection so the final bundle contains zero symlinks.
+func copyResolvedNodeDir(ctx context.Context, srcDir, dstDir, nmReal string, visited map[string]bool, depth int) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if depth > 24 {
+		return nil
+	}
+	realDir, err := filepath.EvalSymlinks(srcDir)
+	if err != nil || !isWithinDir(nmReal, realDir) || visited[realDir] {
+		return nil
+	}
+	visited[realDir] = true
+	defer delete(visited, realDir)
+
+	if err := os.MkdirAll(dstDir, 0700); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(realDir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		name := entry.Name()
+		if name == ".bin" || name == ".git" || name == ".DS_Store" || strings.HasPrefix(name, "._") {
+			continue
+		}
+		if strings.HasPrefix(name, ".env") && name != ".env.example" && name != ".env.sample" {
+			continue
+		}
+		from := filepath.Join(realDir, name)
+		to := filepath.Join(dstDir, name)
+		if entry.Type()&fs.ModeSymlink != 0 {
+			target, err := filepath.EvalSymlinks(from)
+			if err != nil || !isWithinDir(nmReal, target) {
+				continue
+			}
+			st, err := os.Stat(target)
+			if err != nil {
+				continue
+			}
+			if st.IsDir() {
+				if err := copyResolvedNodeDir(ctx, target, to, nmReal, visited, depth+1); err != nil {
+					return err
+				}
+			} else if st.Mode().IsRegular() {
+				if err := copyFileIfAbsent(ctx, target, to); err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		if entry.IsDir() {
+			if err := copyResolvedNodeDir(ctx, from, to, nmReal, visited, depth+1); err != nil {
+				return err
+			}
+			continue
+		}
+		if entry.Type().IsRegular() {
+			if err := copyFileIfAbsent(ctx, from, to); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // copyPolyglotTree copies backend files into the bundle without symlinks, VCS metadata,
-// or secrets, optionally including production node_modules (resolving only in-tree files).
-func copyPolyglotTree(ctx context.Context, src, dst string, includeNodeModules bool) error {
+// or secrets, optionally including production node_modules (materializing pnpm/yarn
+// directory and file symlinks strictly confined within node_modules).
+func copyPolyglotTree(ctx context.Context, src, dst string, includeNodeModules bool, excludeRel string) error {
 	srcReal, err := filepath.EvalSymlinks(src)
 	if err != nil {
 		return err
+	}
+	nmReal := filepath.Join(srcReal, "node_modules")
+	if evalNM, err := filepath.EvalSymlinks(nmReal); err == nil {
+		nmReal = evalNM
 	}
 	return filepath.WalkDir(src, func(f string, d fs.DirEntry, walkErr error) error {
 		if e := ctx.Err(); e != nil {
@@ -159,6 +259,12 @@ func copyPolyglotTree(ctx context.Context, src, dst string, includeNodeModules b
 		}
 		name := d.Name()
 		slash := filepath.ToSlash(rel)
+		if excludeRel != "" && (slash == excludeRel || strings.HasPrefix(slash, excludeRel+"/")) {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
 		inNM := slash == "node_modules" || strings.HasPrefix(slash, "node_modules/")
 
 		if d.IsDir() {
@@ -186,38 +292,47 @@ func copyPolyglotTree(ctx context.Context, src, dst string, includeNodeModules b
 			if !inNM {
 				return fmt.Errorf("不复制符号链接 %s", rel)
 			}
-			// Inside node_modules (e.g. pnpm/yarn links), only accept regular targets strictly inside src.
+			// Inside node_modules (e.g. pnpm/yarn links), only accept targets strictly inside node_modules.
 			target, err := filepath.EvalSymlinks(f)
-			if err != nil {
-				return nil
-			}
-			tRel, err := filepath.Rel(srcReal, target)
-			if err != nil || !filepath.IsLocal(tRel) {
+			if err != nil || !isWithinDir(nmReal, target) {
 				return nil
 			}
 			st, err := os.Stat(target)
-			if err != nil || !st.Mode().IsRegular() {
+			if err != nil {
 				return nil
 			}
-			return copyOne(ctx, target, filepath.Join(dst, rel))
+			if st.IsDir() {
+				return copyResolvedNodeDir(ctx, target, filepath.Join(dst, rel), nmReal, map[string]bool{}, 0)
+			}
+			if !st.Mode().IsRegular() {
+				return nil
+			}
+			return copyFileIfAbsent(ctx, target, filepath.Join(dst, rel))
 		}
 		if !d.Type().IsRegular() {
 			return nil
 		}
-		return copyOne(ctx, f, filepath.Join(dst, rel))
+		return copyFileIfAbsent(ctx, f, filepath.Join(dst, rel))
 	})
 }
 
-// sanitizeBundleTree removes symlinks, caches, and bytecode from pip-installed directories.
+// sanitizeBundleTree removes symlinks, caches, bytecode, and top-level pip script folders
+// (bin / Scripts) without touching nested Python package modules named bin.
 func sanitizeBundleTree(root string) error {
 	var remove []string
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
-		if d.IsDir() && (d.Name() == "__pycache__" || d.Name() == "bin") {
-			remove = append(remove, p)
-			return filepath.SkipDir
+		if d.IsDir() {
+			if d.Name() == "__pycache__" {
+				remove = append(remove, p)
+				return filepath.SkipDir
+			}
+			if filepath.Dir(p) == root && (d.Name() == "bin" || strings.EqualFold(d.Name(), "Scripts")) {
+				remove = append(remove, p)
+				return filepath.SkipDir
+			}
 		}
 		if d.Type()&fs.ModeSymlink != 0 || strings.HasSuffix(d.Name(), ".pyc") || strings.HasSuffix(d.Name(), ".pyo") {
 			remove = append(remove, p)
@@ -235,8 +350,11 @@ func sanitizeBundleTree(root string) error {
 
 func checkPolyglotBundle(bundle string, p detect.Project) error {
 	a := p.Adapt
-	if a == nil || !detect.ValidPolyglotStartFile(a.StartFile) {
+	if a == nil {
 		return errors.New("ENTRY 缺少有效的启动入口配置")
+	}
+	if err := detect.ValidatePolyglotStart(a.Tool, a.Framework, a.StartFile, a.StartArgs); err != nil {
+		return err
 	}
 	sub := "python-app"
 	if p.IsNode() {

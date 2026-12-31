@@ -2,16 +2,18 @@ package detect
 
 import (
 	"encoding/json"
+	"errors"
+	"os"
 	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
-	"os"
 )
 
 var (
 	asgiTargetRe   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.]*:[A-Za-z_][A-Za-z0-9_]*$`)
+	flaskAppRe     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.]*(?::[A-Za-z_][A-Za-z0-9_]*)?$`)
 	nodeStartCmdRe = regexp.MustCompile(`^node(?:\.exe)?\s+(?:--[a-zA-Z0-9_-]+(?:=[^\s]+)?\s+)*([A-Za-z0-9_./-]+\.(?:c|m)?js)$`)
 	fastapiVarRe   = regexp.MustCompile(`(?m)^\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?::[^=]+)?=\s*FastAPI\s*\(`)
 	flaskVarRe     = regexp.MustCompile(`(?m)^\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?::[^=]+)?=\s*Flask\s*\(`)
@@ -36,6 +38,100 @@ func ValidPolyglotStartFile(s string) bool {
 		return true
 	}
 	return asgiTargetRe.MatchString(s)
+}
+
+// ValidatePolyglotStart strictly enforces the allowed structured command shapes for
+// Python and Node.js bundles so tampered manifests cannot smuggle flags like -c or -e.
+func ValidatePolyglotStart(tool, framework, startFile string, startArgs []string) error {
+	switch tool {
+	case "python":
+		if !ValidPolyglotStartFile(startFile) {
+			return errors.New("ENTRY Python 启动入口无效")
+		}
+		if len(startArgs) == 0 {
+			if !local(startFile) {
+				return errors.New("ENTRY Python 模块目标缺少启动参数")
+			}
+			return nil
+		}
+		switch len(startArgs) {
+		case 1:
+			if startArgs[0] == startFile && local(startFile) {
+				return nil
+			}
+		case 4:
+			if startArgs[0] == startFile && local(startFile) &&
+				startArgs[1] == "runserver" && startArgs[2] == "127.0.0.1:${PORT}" && startArgs[3] == "--noreload" {
+				return nil
+			}
+		case 7:
+			if startArgs[0] == "-m" && startArgs[1] == "uvicorn" &&
+				startArgs[2] == startFile && asgiTargetRe.MatchString(startFile) &&
+				startArgs[3] == "--host" && startArgs[4] == "127.0.0.1" &&
+				startArgs[5] == "--port" && startArgs[6] == "${PORT}" {
+				return nil
+			}
+		case 10:
+			if startArgs[0] == "-m" && startArgs[1] == "flask" &&
+				startArgs[2] == "--app" && flaskAppRe.MatchString(startArgs[3]) &&
+				startArgs[4] == "run" &&
+				startArgs[5] == "--host" && startArgs[6] == "127.0.0.1" &&
+				startArgs[7] == "--port" && startArgs[8] == "${PORT}" &&
+				startArgs[9] == "--no-reload" && local(startFile) {
+				return nil
+			}
+		}
+		return errors.New("ENTRY Python 启动参数不受支持或存在安全风险")
+
+	case "node":
+		if !local(startFile) {
+			return errors.New("ENTRY Node.js 启动入口必须是相对路径")
+		}
+		if len(startArgs) == 0 {
+			return nil
+		}
+		switch len(startArgs) {
+		case 1:
+			if startArgs[0] == startFile {
+				return nil
+			}
+		case 6:
+			if startArgs[0] == startFile &&
+				startArgs[1] == "start" &&
+				startArgs[2] == "-H" && startArgs[3] == "127.0.0.1" &&
+				startArgs[4] == "-p" && startArgs[5] == "${PORT}" {
+				return nil
+			}
+		}
+		return errors.New("ENTRY Node.js 启动参数不受支持或存在安全风险")
+
+	default:
+		return errors.New("ENTRY 不支持的非 Java 运行类型")
+	}
+}
+
+func stripHashComments(s string) string {
+	var b strings.Builder
+	for _, line := range strings.Split(s, "\n") {
+		if idx := strings.IndexByte(line, '#'); idx >= 0 {
+			line = line[:idx]
+		}
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			b.WriteString(trimmed)
+			b.WriteByte('\n')
+		}
+	}
+	return b.String()
+}
+
+func hasPyPackage(reqClean, pyprojectClean, pkg string) bool {
+	re := regexp.MustCompile(`(?im)(?:^|["'])\s*` + regexp.QuoteMeta(pkg) + `(?:\s*(?:\[|[=<>!~;,\s"']|$))`)
+	return re.MatchString(reqClean) || re.MatchString(pyprojectClean)
+}
+
+func hasPyImport(codeClean, mod string) bool {
+	re := regexp.MustCompile(`(?m)^\s*(?:from\s+` + regexp.QuoteMeta(mod) + `(?:\.|\b)|import\s+` + regexp.QuoteMeta(mod) + `(?:\.|\b))`)
+	return re.MatchString(codeClean)
 }
 
 type nodePackage struct {
@@ -147,9 +243,6 @@ func isNodeBackend(r *os.Root, dir string) bool {
 func detectPython(root string, r *os.Root, p *Project, o Choices, drivers *driverHints) string {
 	a := p.Adapt
 	p.Name = filepath.Base(root)
-	if a.Backend != "" && a.Backend != "." {
-		p.Name = filepath.Base(root)
-	}
 	p.Module = a.Backend
 	if p.Module == "" {
 		p.Module = "."
@@ -157,7 +250,9 @@ func detectPython(root string, r *os.Root, p *Project, o Choices, drivers *drive
 
 	reqTxt := readSmall(r, path.Join(a.Backend, "requirements.txt"))
 	pyproject := readSmall(r, path.Join(a.Backend, "pyproject.toml"))
-	if m := regexp.MustCompile(`(?m)^\s*name\s*=\s*["']([^"']+)["']`).FindStringSubmatch(pyproject); m != nil && strings.TrimSpace(m[1]) != "" {
+	reqClean := stripHashComments(reqTxt)
+	pyprojectClean := stripHashComments(pyproject)
+	if m := regexp.MustCompile(`(?m)^\s*name\s*=\s*["']([^"']+)["']`).FindStringSubmatch(pyprojectClean); m != nil && strings.TrimSpace(m[1]) != "" {
 		p.Name = strings.TrimSpace(m[1])
 	}
 
@@ -175,18 +270,19 @@ func detectPython(root string, r *os.Root, p *Project, o Choices, drivers *drive
 		return ""
 	}
 	entryCode := readSmall(r, path.Join(a.Backend, entry))
-	hints := reqTxt + "\n" + pyproject + "\n" + entryCode
+	entryClean := stripHashComments(entryCode)
+	hints := reqClean + "\n" + pyprojectClean + "\n" + entryClean
 	lower := strings.ToLower(hints)
 
-	// Determine framework.
+	// Determine framework without matching comments.
 	fw := o.Framework
 	if fw == "" {
 		switch {
-		case path.Base(entry) == "manage.py" || strings.Contains(lower, "django"):
+		case path.Base(entry) == "manage.py" || hasPyPackage(reqClean, pyprojectClean, "django") || hasPyImport(entryClean, "django"):
 			fw = "django"
-		case strings.Contains(lower, "fastapi") || fastapiVarRe.MatchString(entryCode):
+		case hasPyPackage(reqClean, pyprojectClean, "fastapi") || hasPyImport(entryClean, "fastapi") || fastapiVarRe.MatchString(entryClean):
 			fw = "fastapi"
-		case strings.Contains(lower, "flask") || flaskVarRe.MatchString(entryCode):
+		case hasPyPackage(reqClean, pyprojectClean, "flask") || hasPyImport(entryClean, "flask") || flaskVarRe.MatchString(entryClean):
 			fw = "flask"
 		default:
 			fw = "python"
@@ -205,11 +301,11 @@ func detectPython(root string, r *os.Root, p *Project, o Choices, drivers *drive
 		a.StartFile = entry
 		a.StartArgs = []string{entry, "runserver", "127.0.0.1:${PORT}", "--noreload"}
 	case "fastapi":
-		if m := fastapiVarRe.FindStringSubmatch(entryCode); m != nil && !pyMainGuardRe.MatchString(entryCode) {
+		if m := fastapiVarRe.FindStringSubmatch(entryClean); m != nil && !pyMainGuardRe.MatchString(entryClean) {
 			target := modName + ":" + m[1]
 			a.StartFile = target
 			a.StartArgs = []string{"-m", "uvicorn", target, "--host", "127.0.0.1", "--port", "${PORT}"}
-		} else if pyMainGuardRe.MatchString(entryCode) {
+		} else if pyMainGuardRe.MatchString(entryClean) {
 			a.StartFile = entry
 			a.StartArgs = []string{entry}
 		} else {
@@ -218,12 +314,12 @@ func detectPython(root string, r *os.Root, p *Project, o Choices, drivers *drive
 			a.StartArgs = []string{"-m", "uvicorn", target, "--host", "127.0.0.1", "--port", "${PORT}"}
 		}
 	case "flask":
-		if pyMainGuardRe.MatchString(entryCode) {
+		if pyMainGuardRe.MatchString(entryClean) {
 			a.StartFile = entry
 			a.StartArgs = []string{entry}
 		} else {
 			target := modName
-			if m := flaskVarRe.FindStringSubmatch(entryCode); m != nil {
+			if m := flaskVarRe.FindStringSubmatch(entryClean); m != nil {
 				target = modName + ":" + m[1]
 			}
 			a.StartFile = entry
@@ -234,22 +330,22 @@ func detectPython(root string, r *os.Root, p *Project, o Choices, drivers *drive
 		a.StartArgs = []string{entry}
 	}
 
-	// Database & cache hints from requirements / pyproject / entrypoint.
+	// Database & cache hints from comment-stripped requirements / pyproject / entrypoint.
 	addDB := func(kind string) {
 		if !slices.Contains(drivers.kinds, kind) {
 			drivers.kinds = append(drivers.kinds, kind)
 		}
 	}
-	if strings.Contains(lower, "pymysql") || strings.Contains(lower, "mysqlclient") || strings.Contains(lower, "mysql-connector") || strings.Contains(lower, "aiomysql") {
+	if hasPyPackage(reqClean, pyprojectClean, "pymysql") || hasPyPackage(reqClean, pyprojectClean, "mysqlclient") || hasPyPackage(reqClean, pyprojectClean, "mysql-connector-python") || hasPyPackage(reqClean, pyprojectClean, "aiomysql") || hasPyImport(entryClean, "pymysql") || hasPyImport(entryClean, "MySQLdb") {
 		addDB("mysql")
 	}
-	if strings.Contains(lower, "psycopg") || strings.Contains(lower, "asyncpg") {
+	if hasPyPackage(reqClean, pyprojectClean, "psycopg") || hasPyPackage(reqClean, pyprojectClean, "psycopg2") || hasPyPackage(reqClean, pyprojectClean, "psycopg2-binary") || hasPyPackage(reqClean, pyprojectClean, "asyncpg") || hasPyImport(entryClean, "psycopg") || hasPyImport(entryClean, "psycopg2") || hasPyImport(entryClean, "asyncpg") {
 		addDB("postgresql")
 	}
-	if strings.Contains(lower, "sqlite3") || strings.Contains(lower, "aiosqlite") || strings.Contains(lower, "sqlite:///") {
+	if hasPyImport(entryClean, "sqlite3") || hasPyImport(entryClean, "aiosqlite") || hasPyPackage(reqClean, pyprojectClean, "aiosqlite") || strings.Contains(lower, "sqlite:///") {
 		addDB("sqlite")
 	}
-	p.Redis = regexp.MustCompile(`(?m)^\s*(?:redis|aioredis)\b`).MatchString(lower) || strings.Contains(lower, "redis_url") || strings.Contains(lower, "redis_host")
+	p.Redis = hasPyPackage(reqClean, pyprojectClean, "redis") || hasPyPackage(reqClean, pyprojectClean, "aioredis") || hasPyImport(entryClean, "redis") || strings.Contains(lower, "redis_url") || strings.Contains(lower, "redis_host")
 	return hints
 }
 
@@ -284,7 +380,6 @@ func detectNode(root string, r *os.Root, p *Project, o Choices, drivers *driverH
 		p.fail("LOCK", a.Backend, "Node.js 后端目录存在多个锁文件，请只保留一个（package-lock.json、pnpm-lock.yaml 或 yarn.lock）")
 		return ""
 	} else if hasDeps {
-		// Allow npm install fallback only if lockfile is absent? Better: default to npm, warn user for reproducibility.
 		a.NodeManager = "npm"
 		p.warn("NODE_LOCK", a.Backend, "未找到 package-lock.json，构建将使用 npm install（建议生成锁文件确保离线可复现）")
 	}

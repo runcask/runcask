@@ -13,7 +13,7 @@
 > **Package local Java, Python, and Node.js backend/fullstack projects on macOS or Windows x64 into standalone Windows x64 `.exe` and macOS `.app.zip` desktop applications with local data persistence.**
 
 [![CI](https://github.com/runcask/runcask/actions/workflows/ci.yml/badge.svg)](https://github.com/runcask/runcask/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-2.0.0-18181b.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.0.1-18181b.svg)](CHANGELOG.md)
 [![Go](https://img.shields.io/badge/Go-1.25%2B%20stdlib%20only-00add8.svg)](#build-from-source)
 [![Builder](https://img.shields.io/badge/Builder-macOS%20%26%20Windows%20x64-333333.svg)](#quick-start)
 [![Target](https://img.shields.io/badge/Target-Windows%20x64%20%26%20macOS-0078d4.svg)](#quick-start)

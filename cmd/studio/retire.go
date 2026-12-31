@@ -253,8 +253,19 @@ func findOrphansContext(ctx context.Context, output string, book catalog, pub pu
 			}
 			continue
 		}
-		if st.Mode().IsRegular() && strings.EqualFold(filepath.Ext(name), ".exe") && !trackedExports[name] && !pub.protects(output, name) {
-			if prod, err := release.PackageProduct(full); err == nil && prod.ID == p.ID {
+		isWinExport := strings.EqualFold(filepath.Ext(name), ".exe")
+		isMacExport := strings.HasSuffix(strings.ToLower(name), "-macos.zip")
+		if st.Mode().IsRegular() && (isWinExport || isMacExport) && !trackedExports[name] && !pub.protects(output, name) {
+			var (
+				prod release.Product
+				err  error
+			)
+			if isMacExport {
+				prod, err = release.MacOSPackageProduct(full)
+			} else {
+				prod, err = release.PackageProduct(full)
+			}
+			if err == nil && prod.ID == p.ID {
 				item := orphan{Name: name, Kind: "export", Bytes: st.Size()}
 				sum, err := release.HashContext(ctx, full)
 				if err != nil {

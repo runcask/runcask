@@ -424,3 +424,49 @@ func VerifyMacOSPackage(ctx context.Context, archivePath string) error {
 	}
 	return nil
 }
+
+// MacOSPackageProduct reads and validates product.json from a standalone macOS .app.zip archive.
+func MacOSPackageProduct(archivePath string) (Product, error) {
+	var p Product
+	z, err := zip.OpenReader(archivePath)
+	if err != nil {
+		return p, err
+	}
+	defer z.Close()
+	var prefix string
+	found := false
+	for _, f := range z.File {
+		idx := strings.Index(f.Name, ".app/")
+		if idx <= 0 {
+			return p, errors.New("不是有效的 macOS 应用包")
+		}
+		cur := f.Name[:idx+5]
+		if prefix == "" {
+			prefix = cur
+		} else if cur != prefix {
+			return p, errors.New("macOS 应用包内包含多个 .app 目录")
+		}
+		if f.Name[len(prefix):] == "Contents/Resources/product.json" {
+			if found {
+				return p, errors.New("macOS 应用包包含重复的 product.json")
+			}
+			rc, err := f.Open()
+			if err != nil {
+				return p, err
+			}
+			raw, err := io.ReadAll(io.LimitReader(rc, 64<<10))
+			rc.Close()
+			if err != nil {
+				return p, err
+			}
+			if err := json.Unmarshal(raw, &p); err != nil || p.Validate() != nil {
+				return p, errors.New("macOS 应用包 product.json 无效")
+			}
+			found = true
+		}
+	}
+	if !found {
+		return p, errors.New("macOS 应用包缺少 product.json")
+	}
+	return p, nil
+}

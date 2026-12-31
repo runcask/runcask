@@ -307,12 +307,18 @@ func expandStartArgs(args []string, port string) []string {
 }
 
 func (i *instance) startPython() (*child, error) {
+	a := i.project.Adapt
+	if a == nil {
+		return nil, errors.New("PYTHON 缺少启动配置")
+	}
+	if err := detect.ValidatePolyglotStart(a.Tool, a.Framework, a.StartFile, a.StartArgs); err != nil {
+		return nil, err
+	}
 	pyExe := jvm.FindPython(filepath.Dir(i.cfg.Bundle))
 	if pyExe == "" {
 		return nil, errors.New("PYTHON 找不到 Python 3 运行环境，请先安装 Python 3")
 	}
 	appDir := filepath.Join(i.cfg.Bundle, "python-app")
-	a := i.project.Adapt
 	args := expandStartArgs(a.StartArgs, strconv.Itoa(i.web))
 	if len(args) == 0 {
 		args = []string{a.StartFile}
@@ -351,12 +357,18 @@ func (i *instance) startPython() (*child, error) {
 }
 
 func (i *instance) startNode() (*child, error) {
+	a := i.project.Adapt
+	if a == nil {
+		return nil, errors.New("NODE 缺少启动配置")
+	}
+	if err := detect.ValidatePolyglotStart(a.Tool, a.Framework, a.StartFile, a.StartArgs); err != nil {
+		return nil, err
+	}
 	nodeExe := jvm.FindNode(filepath.Dir(i.cfg.Bundle))
 	if nodeExe == "" {
 		return nil, errors.New("NODE 找不到 Node.js 运行环境，请先安装 Node.js")
 	}
 	appDir := filepath.Join(i.cfg.Bundle, "node-app")
-	a := i.project.Adapt
 	args := expandStartArgs(a.StartArgs, strconv.Itoa(i.web))
 	if len(args) == 0 {
 		args = []string{a.StartFile}

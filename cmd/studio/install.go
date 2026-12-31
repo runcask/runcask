@@ -47,7 +47,7 @@ func repairItemForOS(label string, nativeJDK bool, goos string) string {
 		}
 		return ""
 	}
-	item := map[string]string{"JDBC postgresql": "postgresql", "PostgreSQL 17": "postgresql", "pg17-windows.txz": "postgresql", "JDBC sqlite": "sqlite", "JDBC h2": "h2", "node": "node", "npm": "node", "pnpm": "pnpm", "yarn": "yarn", "mvn": "maven", "gradle": "gradle", "gradle9": "gradle9", "jre.zip": "jre.zip", "mysql.zip": "mysql.zip", "dotnet.zip": "dotnet.zip", "win-x64-based-readytorun.zip": "win-x64-based-readytorun.zip", "jre25.zip": "jre25.zip", "Java 17": "openjdk@17", "JDK 17": "openjdk@17", "mysql": "mysql@8.4", "mysqld": "mysql@8.4", "Redis": "redis", "jre8.zip": "jre8.zip", "jre21.zip": "jre21.zip"}[label]
+	item := map[string]string{"JDBC postgresql": "postgresql", "PostgreSQL 17": "postgresql", "pg17-windows.txz": "postgresql", "JDBC sqlite": "sqlite", "JDBC h2": "h2", "node": "node", "Node.js": "node", "npm": "node", "Python 3": "python", "pnpm": "pnpm", "yarn": "yarn", "mvn": "maven", "gradle": "gradle", "gradle9": "gradle9", "jre.zip": "jre.zip", "mysql.zip": "mysql.zip", "dotnet.zip": "dotnet.zip", "win-x64-based-readytorun.zip": "win-x64-based-readytorun.zip", "jre25.zip": "jre25.zip", "Java 17": "openjdk@17", "JDK 17": "openjdk@17", "mysql": "mysql@8.4", "mysqld": "mysql@8.4", "Redis": "redis", "jre8.zip": "jre8.zip", "jre21.zip": "jre21.zip"}[label]
 	switch label {
 	case "JDK 8", "Java 8":
 		if nativeJDK {
@@ -137,7 +137,7 @@ func prepareCommandWithOptions(ctx context.Context, base, brew, item string, bac
 			cmd.Env = append(os.Environ(), "P2A_BACKUP_CORRUPT=1")
 		}
 		return cmd, nil
-	case "openjdk@8", "openjdk@17", "openjdk@21", "openjdk@25", "maven", "node", "pnpm", "yarn", "mysql@8.4", "redis":
+	case "openjdk@8", "openjdk@17", "openjdk@21", "openjdk@25", "maven", "node", "python", "pnpm", "yarn", "mysql@8.4", "redis":
 		if brew == "" {
 			return nil, errors.New("未找到 Homebrew，请安装 Homebrew 或手动提供所列工具，然后重新检查")
 		}

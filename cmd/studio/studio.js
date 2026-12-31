@@ -92,7 +92,9 @@ const chosenTemplate=()=>patterns()[Number($('templateList').value)]
 function templatePreview(){
  const t=chosenTemplate();if(!t)return
  const c=t.Choices
- text('templateInfo',[t.builtin?'内置':'我的模板',c.Framework||'自动识别框架',c.JVM?'Java '+c.JVM:'自动选择 Java',c.DB||'自动识别数据库',c.SQL?'SQL · '+c.SQL.split('\n').filter(Boolean).join(' → '):'',t.Full?'完整运行库':'按需精简'].filter(Boolean).join(' · '))
+ const pyFws=['fastapi','flask','django','python'],nodeFws=['express','nestjs','nextjs','fastify','node']
+ const rtText=pyFws.includes(c.Framework)?'Python 3':nodeFws.includes(c.Framework)?'Node.js':c.JVM?'Java '+c.JVM:'自动选择 Java'
+ text('templateInfo',[t.builtin?'内置':'我的模板',c.Framework||'自动识别框架',rtText,c.DB||'自动识别数据库',c.SQL?'SQL · '+c.SQL.split('\n').filter(Boolean).join(' → '):'',t.Full?'完整运行库':'按需精简'].filter(Boolean).join(' · '))
  for(const id of ['updateTemplate','deleteTemplate'])hide(id,!!t.builtin)
 }
 function renderTemplates(x,old){

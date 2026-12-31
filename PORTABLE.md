@@ -1,4 +1,4 @@
-# Runcask 2.0.0 试用指南
+# Runcask 2.0.1 试用指南
 
 工作台现已同时支持 **macOS（Apple 芯片 / Intel 通用二进制，macOS 13+）** 与 **Windows 10/11 x64** 作为打包构建端，均可将可信 **Java、Python 与 Node.js** 项目构建并打包成 **Windows x64 单文件 `.exe` 安装包** 或 **macOS 独立 `.app.zip` 应用包**。接收方安装启动后在本机运行真实服务，数据库写入留在接收方电脑上。Python 与 Node.js 导出包不再携带冗余 JRE。
 

@@ -123,7 +123,7 @@ func ServiceOptions(java int) Choices {
 }
 func InspectService(root string, java int) Project {
 	p := inspectSingle(root, ServiceOptions(java))
-	if p.Adapt == nil || p.Adapt.C2C || p.Database != "" || p.Redis || len(p.Services) != 0 {
+	if p.Adapt == nil || !p.IsJava() || p.Adapt.C2C || p.Database != "" || p.Redis || len(p.Services) != 0 {
 		p.fail("SERVICES", ".", "辅助服务仅支持独立、无状态 Java HTTP 后端")
 	}
 	return p
@@ -172,6 +172,9 @@ func Inspect(root string, o Choices) Project {
 	}
 	if p.Adapt == nil || p.Adapt.C2C {
 		return bad("请使用独立的通用主工程")
+	}
+	if !p.IsJava() {
+		return bad("多服务编排主工程目前仅支持 Java 项目")
 	}
 	order, err := ResolveServices(g.Services, append([]string{p.API}, p.Adapt.Routes...)...)
 	if err != nil {

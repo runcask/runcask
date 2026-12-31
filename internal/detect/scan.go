@@ -10,7 +10,7 @@ import (
 
 // Version is the compatible bundle schema, independent of the tool release.
 const Version = "0.1.0"
-const ToolVersion = "2.0.0"
+const ToolVersion = "2.0.1"
 
 type Finding struct{ Level, Code, File, Message string }
 type Project struct {

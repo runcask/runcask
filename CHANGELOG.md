@@ -2,6 +2,17 @@
 
 All notable changes to **Runcask** are documented in this file.
 
+## v2.0.1 (2026-12-31)
+
+- **Strict `StartArgs` Whitelist Validation**: Enforced exact structured launch argument verification (`detect.ValidatePolyglotStart`) across both bundle verification (`build.CheckSettings`) and runtime execution (`probe.startPython` / `startNode`), blocking tampered manifests containing arbitrary interpreter flags (`-c`, `-e`, `--eval`, `-r`, etc.).
+- **pnpm Node.js Dependency Materialization**: Fixed `copyPolyglotTree` so directory symlinks inside `node_modules` (as used by `pnpm`) are safely materialized into regular files with confinement and cycle protection instead of being silently dropped.
+- **macOS `.app.zip` Orphan Retirement**: Added `release.MacOSPackageProduct` and integrated orphaned `*-macOS.zip` archives into Studio's snapshot-bound retirement flow with full `.sha256` verification.
+- **Multi-Service & Polyglot Edge Cases**:
+  - `InspectService` / `runcask.json` now explicitly rejects non-Java auxiliary services at scan time instead of failing late during JAR assembly.
+  - Comment-stripped Python dependency/framework detection prevents comments in `requirements.txt` or `.py` files from misclassifying frameworks; `sanitizeBundleTree` now removes only top-level pip script directories (`bin`/`Scripts`) without touching nested package modules named `bin`.
+  - Excluded `Frontend` subtree when `Backend == "."` so fullstack Python/Node repos do not duplicate frontend source inside backend bundles.
+- **Packaging & Studio Polish**: Bundled `examples/python-http` and `examples/node-http` in both Mac and Windows release ZIPs, mapped `Python 3` and `Node.js` for macOS one-click install, checked `psql` for non-Java PostgreSQL projects, and fixed `templatePreview` runtime display for Python/Node builtin templates.
+
 ## v2.0.0 (2026-12-31)
 
 - **Polyglot Support — Python & Node.js Backend / Fullstack Projects**:

@@ -186,7 +186,11 @@ func (s *studio) checksFor(compiling bool) []check {
 	mysql, cache := rt.MySQL(), rt.Adapt == nil || rt.Redis
 	if rt.PostgreSQL() {
 		pgHome := filepath.Join(jvm.Portable(), "pg17")
-		for _, exe := range []string{"initdb", "postgres", "pg_ctl"} {
+		pgBins := []string{"initdb", "postgres", "pg_ctl"}
+		if !rt.IsJava() {
+			pgBins = append(pgBins, "psql")
+		}
+		for _, exe := range pgBins {
 			files = append(files, check{"运行", "PostgreSQL 17", jvm.Bin(pgHome, exe), false, false})
 		}
 		files = append(files, check{"导出", "pg17-windows.txz", filepath.Join(jvm.Portable(), "pg17-windows.txz"), false, false})

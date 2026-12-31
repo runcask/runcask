@@ -128,3 +128,75 @@ func TestDetectNodeProjectsAndJavaFrontendSeparation(t *testing.T) {
 		}
 	})
 }
+
+func TestPythonCommentNotMisclassified(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "requirements.txt", "# lightweight stdlib server, no fastapi, flask, django, or redis needed\n")
+	writeFile(t, dir, "server.py", "# not using fastapi or psycopg\nfrom http.server import HTTPServer\n")
+	p := Inspect(dir, Choices{})
+	if !p.Ready() {
+		t.Fatalf("expected ready project, findings: %+v", p.Findings)
+	}
+	if p.Engine() != "python" {
+		t.Fatalf("comments misclassified Python framework as %q", p.Engine())
+	}
+	if p.Redis || p.Database != "" {
+		t.Fatalf("comments misdetected redis=%v db=%q", p.Redis, p.Database)
+	}
+}
+
+func TestValidatePolyglotStart(t *testing.T) {
+	valid := []struct {
+		tool, fw, file string
+		args           []string
+	}{
+		{"python", "python", "server.py", []string{"server.py"}},
+		{"python", "python", "server.py", nil},
+		{"python", "fastapi", "main:app", []string{"-m", "uvicorn", "main:app", "--host", "127.0.0.1", "--port", "${PORT}"}},
+		{"python", "flask", "app.py", []string{"-m", "flask", "--app", "app:app", "run", "--host", "127.0.0.1", "--port", "${PORT}", "--no-reload"}},
+		{"python", "django", "manage.py", []string{"manage.py", "runserver", "127.0.0.1:${PORT}", "--noreload"}},
+		{"node", "node", "server.js", []string{"server.js"}},
+		{"node", "nextjs", "node_modules/next/dist/bin/next", []string{"node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", "${PORT}"}},
+	}
+	for _, tc := range valid {
+		if err := ValidatePolyglotStart(tc.tool, tc.fw, tc.file, tc.args); err != nil {
+			t.Fatalf("expected valid start %+v, got err: %v", tc, err)
+		}
+	}
+
+	invalid := []struct {
+		tool, fw, file string
+		args           []string
+	}{
+		{"python", "python", "server.py", []string{"-c", "import os; os.system('id')"}},
+		{"python", "fastapi", "main:app", []string{"-m", "http.server", "8000"}},
+		{"python", "fastapi", "main:app", nil},
+		{"python", "python", "../evil.py", []string{"../evil.py"}},
+		{"node", "node", "server.js", []string{"-e", "require('child_process').execSync('id')"}},
+		{"node", "node", "server.js", []string{"-r", "./evil.js", "server.js"}},
+		{"node", "node", "server.js", []string{"server.js", "--inspect=0.0.0.0:9229"}},
+	}
+	for _, tc := range invalid {
+		if err := ValidatePolyglotStart(tc.tool, tc.fw, tc.file, tc.args); err == nil {
+			t.Fatalf("expected rejection for tampered start %+v", tc)
+		}
+	}
+}
+
+func TestServicesRejectNonJava(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "server.py", "print('hi')\n")
+	p := InspectService(dir, 17)
+	if p.Ready() {
+		t.Fatal("expected InspectService to reject Python backend")
+	}
+
+	groupDir := t.TempDir()
+	writeFile(t, groupDir, "runcask.json", `{"main":"main-app","services":[{"name":"helper","dir":"py-helper","route":"/py"}]}`)
+	writeFile(t, groupDir, "main-app/pom.xml", `<project><artifactId>main</artifactId><properties><java.version>17</java.version></properties></project>`)
+	writeFile(t, groupDir, "py-helper/server.py", "print('hi')\n")
+	gp := Inspect(groupDir, Choices{})
+	if gp.Ready() {
+		t.Fatal("expected runcask.json with Python auxiliary service to fail scan")
+	}
+}

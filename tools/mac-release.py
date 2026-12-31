@@ -59,12 +59,12 @@ def create(destination, local, identity, profile, compat_154=False, lite=False):
             res_target = app / "Contents/Resources/windows-deps.sh"
             res_target.parent.mkdir(exist_ok=True, parents=True)
             shutil.copy2(dep_script, res_target)
-        for project in ["gradle-shop", "service-group"]:
+        for project in ["gradle-shop", "service-group", "python-http", "node-http"]:
             for src in (BASE / "examples" / project).rglob("*"):
                 relative = src.relative_to(BASE)
-                if src.is_symlink() or not src.is_file() or src.suffix not in {".gradle", ".java", ".sql", ".json"}:
+                if src.is_symlink() or not src.is_file() or src.suffix not in {".gradle", ".java", ".sql", ".json", ".py", ".js", ".txt"}:
                     continue
-                if set(relative.parts).intersection({"build", ".gradle", "target", "node_modules"}):
+                if set(relative.parts).intersection({"build", ".gradle", "target", "node_modules", "__pycache__", ".venv", "venv"}):
                     continue
                 (root / relative).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(src, root / relative)
