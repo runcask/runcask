@@ -12,6 +12,7 @@ import (
 	"runcask/internal/update"
 	"strings"
 	"testing"
+	"time"
 )
 
 func moveToTrash(src, dir string, items []string, commit func() error) error {
@@ -824,7 +825,13 @@ func TestOutputSignatureDetectsBuildFileMutation(t *testing.T) {
 	if len(tampered) != len(origJar) {
 		t.Fatalf("test fixture length mismatch: %d vs %d", len(tampered), len(origJar))
 	}
-	if err := os.WriteFile(filepath.Join(buildDir, "app.jar"), tampered, 0600); err != nil {
+	jarPath := filepath.Join(buildDir, "app.jar")
+	if err := os.WriteFile(jarPath, tampered, 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Advance mtime explicitly so Windows NTFS 15.6ms timer granularity does not mask same-tick writes.
+	t1 := time.Now().Add(2 * time.Second)
+	if err := os.Chtimes(jarPath, t1, t1); err != nil {
 		t.Fatal(err)
 	}
 	sig1 := outputSignatureFor(s.home, s.output, s.v.Book, s.pubStatus, s.catalogStamp)
@@ -837,7 +844,11 @@ func TestOutputSignatureDetectsBuildFileMutation(t *testing.T) {
 	}
 
 	// Restore original app.jar and ensure polling signature changes again and flips back to valid!
-	if err := os.WriteFile(filepath.Join(buildDir, "app.jar"), origJar, 0600); err != nil {
+	if err := os.WriteFile(jarPath, origJar, 0600); err != nil {
+		t.Fatal(err)
+	}
+	t2 := t1.Add(2 * time.Second)
+	if err := os.Chtimes(jarPath, t2, t2); err != nil {
 		t.Fatal(err)
 	}
 	sig2 := outputSignatureFor(s.home, s.output, s.v.Book, s.pubStatus, s.catalogStamp)

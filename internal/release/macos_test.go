@@ -32,7 +32,26 @@ func writeTestMacBundle(t *testing.T, dir string) {
 		t.Fatal(err)
 	}
 	jarPath := filepath.Join(dir, "app.jar")
-	if err := os.WriteFile(jarPath, []byte("PK\x03\x04fakejar"), 0600); err != nil {
+	jf, err := os.Create(jarPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(jf)
+	mf, err := zw.Create("META-INF/MANIFEST.MF")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mf.Write([]byte("Manifest-Version: 1.0\nMain-Class: demo.App\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := jf.Close(); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(jarPath)
+	if err != nil {
 		t.Fatal(err)
 	}
 	jarSum, err := HashContext(t.Context(), jarPath)
@@ -44,7 +63,7 @@ func writeTestMacBundle(t *testing.T, dir string) {
 			Version: detect.Version,
 			Adapt:   &detect.Plan{Tool: "jar", Framework: "http", Runtime: 17},
 		},
-		Files: []build.Entry{{Path: "app.jar", Bytes: 11, SHA256: jarSum}},
+		Files: []build.Entry{{Path: "app.jar", Bytes: st.Size(), SHA256: jarSum}},
 	}
 	raw, err := json.Marshal(rep)
 	if err != nil {
