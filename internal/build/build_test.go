@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runcask/internal/detect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -168,12 +169,14 @@ func TestStagePreservesSrcSubdirsAndExecBit(t *testing.T) {
 			t.Fatalf("expected skipped output file %s", skip)
 		}
 	}
-	st, e := os.Stat(filepath.Join(dest, "backend/gradlew"))
-	if e != nil || st.Mode().Perm() != 0700 {
-		t.Fatalf("expected gradlew mode 0700, got %v (%v)", st, e)
-	}
-	st, e = os.Stat(filepath.Join(dest, "backend/pom.xml"))
-	if e != nil || st.Mode().Perm() != 0600 {
-		t.Fatalf("expected pom.xml mode 0600, got %v (%v)", st, e)
+	if runtime.GOOS != "windows" {
+		st, e := os.Stat(filepath.Join(dest, "backend/gradlew"))
+		if e != nil || st.Mode().Perm() != 0700 {
+			t.Fatalf("expected gradlew mode 0700, got %v (%v)", st, e)
+		}
+		st, e = os.Stat(filepath.Join(dest, "backend/pom.xml"))
+		if e != nil || st.Mode().Perm() != 0600 {
+			t.Fatalf("expected pom.xml mode 0600, got %v (%v)", st, e)
+		}
 	}
 }

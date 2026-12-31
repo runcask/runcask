@@ -56,7 +56,7 @@ func TestDoctorCorruptJDBCAndPostgreSQLFixHints(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. Corrupt H2 JDBC driver must recommend P2A_BACKUP_CORRUPT=1 bash tools/portable.sh h2
+	// 1. Corrupt H2 JDBC driver must recommend backup-and-redownload fix command.
 	code, repH2 := captureDoctorJSON(t, []string{"-deps", deps, "-bin", binDir, "-framework", "http", "-db", "h2", proj})
 	if code == 0 || repH2.Ready {
 		t.Fatalf("expected non-ready doctor report for corrupt H2 JDBC, got code=%d rep=%+v", code, repH2)
@@ -65,13 +65,13 @@ func TestDoctorCorruptJDBCAndPostgreSQLFixHints(t *testing.T) {
 	for _, c := range repH2.Checks {
 		if c.Name == "JDBC h2" {
 			foundH2 = true
-			if c.OK || !strings.Contains(c.Fix, "P2A_BACKUP_CORRUPT=1 bash tools/portable.sh h2") {
+			if c.OK || !strings.Contains(c.Fix, doctorDepsCmd("h2", true)) {
 				t.Fatalf("unexpected H2 JDBC check/fix: %+v", c)
 			}
 		}
 		if c.Name == "jre.zip" {
 			foundJRE = true
-			if c.OK || !strings.Contains(c.Fix, "--backup-corrupt jre.zip") {
+			if c.OK || !strings.Contains(c.Fix, doctorDepsCmd("jre.zip", true)) {
 				t.Fatalf("unexpected jre.zip check/fix: %+v", c)
 			}
 		}
@@ -80,19 +80,19 @@ func TestDoctorCorruptJDBCAndPostgreSQLFixHints(t *testing.T) {
 		t.Fatalf("expected JDBC h2 and jre.zip checks, got %+v", repH2.Checks)
 	}
 
-	// 2. Corrupt PostgreSQL JDBC + pg17-windows.txz must both recommend P2A_BACKUP_CORRUPT=1 bash tools/portable.sh postgresql
+	// 2. Corrupt PostgreSQL JDBC + pg17-windows.txz must both recommend backup-and-redownload fix command.
 	_, repPG := captureDoctorJSON(t, []string{"-deps", deps, "-bin", binDir, "-framework", "http", "-db", "postgresql", proj})
 	foundPGJDBC, foundPGTxz := false, false
 	for _, c := range repPG.Checks {
 		if c.Name == "JDBC postgresql" {
 			foundPGJDBC = true
-			if c.OK || !strings.Contains(c.Fix, "P2A_BACKUP_CORRUPT=1 bash tools/portable.sh postgresql") {
+			if c.OK || !strings.Contains(c.Fix, doctorDepsCmd("postgresql", true)) {
 				t.Fatalf("unexpected PG JDBC check/fix: %+v", c)
 			}
 		}
 		if c.Name == "pg17-windows.txz" {
 			foundPGTxz = true
-			if c.OK || !strings.Contains(c.Fix, "P2A_BACKUP_CORRUPT=1 bash tools/portable.sh postgresql") {
+			if c.OK || !strings.Contains(c.Fix, doctorDepsCmd("postgresql", true)) {
 				t.Fatalf("unexpected pg17-windows.txz check/fix: %+v", c)
 			}
 		}
@@ -101,11 +101,11 @@ func TestDoctorCorruptJDBCAndPostgreSQLFixHints(t *testing.T) {
 		t.Fatalf("expected JDBC postgresql and pg17-windows.txz checks, got %+v", repPG.Checks)
 	}
 
-	// 3. Missing (not corrupt) SQLite JDBC driver must keep normal command without P2A_BACKUP_CORRUPT=1.
+	// 3. Missing (not corrupt) SQLite JDBC driver must keep normal command without backup-corrupt flag.
 	_, repSQLite := captureDoctorJSON(t, []string{"-deps", deps, "-bin", binDir, "-framework", "http", "-db", "sqlite", proj})
 	for _, c := range repSQLite.Checks {
 		if c.Name == "JDBC sqlite" {
-			if c.OK || c.Fix != "bash tools/portable.sh sqlite" {
+			if c.OK || c.Fix != doctorDepsCmd("sqlite", false) {
 				t.Fatalf("expected normal fix for missing SQLite JDBC, got %+v", c)
 			}
 		}

@@ -310,6 +310,9 @@ func (s *diagSink) close() {
 	if err = errors.Join(err, tmp.Close()); err != nil {
 		return
 	}
+	if err = disk.LockdownPrivateFile(tmp.Name()); err != nil {
+		return
+	}
 	if st, err := os.Lstat(s.path); err == nil && !st.Mode().IsRegular() {
 		return
 	}

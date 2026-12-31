@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runcask/internal/disk"
 	"strings"
 	"testing"
 )
@@ -57,9 +58,8 @@ func TestDiagnosticLogBoundedAndPrivate(t *testing.T) {
 	if !errors.As(err, &d) || d.Code != "COMPILE" || strings.Contains(d.Error(), "SuperSecret99") {
 		t.Fatalf("unexpected diagnosis: %v", err)
 	}
-	st, e := os.Lstat(logPath)
-	if e != nil || st.Mode().Perm() != 0600 {
-		t.Fatalf("expected 0600 log file, got %v %v", st, e)
+	if err := disk.CheckPrivateFile(logPath); err != nil {
+		t.Fatalf("expected owner-only private log file: %v", err)
 	}
 	raw, e := os.ReadFile(logPath)
 	if e != nil {

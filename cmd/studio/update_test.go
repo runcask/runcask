@@ -10,11 +10,15 @@ import (
 	"os"
 	"path/filepath"
 	"runcask/internal/update"
+	"runtime"
 	"testing"
 	"time"
 )
 
 func TestAutoChannel(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS builder self-update channel test")
+	}
 	s := library(t)
 	s.ctx, s.shutdown = context.WithCancel(t.Context())
 	defer s.shutdown()
@@ -92,6 +96,9 @@ func TestAutoChannel(t *testing.T) {
 }
 
 func TestMacDistributionInheritsUpdateSourceAndRespectsDisable(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS distribution update inheritance test")
+	}
 	home := t.TempDir()
 	oldBase := filepath.Join(t.TempDir(), "Project2App")
 	newBase := filepath.Join(t.TempDir(), "Runcask")
@@ -166,6 +173,9 @@ func TestMacDistributionInheritsUpdateSourceAndRespectsDisable(t *testing.T) {
 }
 
 func TestMacUpdateInheritanceMostRecentChoiceAndLegacyAutoConflict(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS distribution update inheritance test")
+	}
 	pub, _, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)

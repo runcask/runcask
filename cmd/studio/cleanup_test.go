@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"runcask/internal/detect"
 	"runcask/internal/release"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -35,6 +36,19 @@ func TestMixedRetirement(t *testing.T) {
 	// The surviving file should reach staging, then be restored on failure.
 	_, targets := buildRetireSnapshot(t.Context(), s.output, s.v.Book, s.v.Publication)
 	e = s.retire(t.Context(), retireConfirm{Targets: targets})
+	if runtime.GOOS == "windows" {
+		// On Windows, native SHFileOperationW moves staged files to the Recycle Bin directly.
+		if e != nil {
+			t.Fatalf("Windows native Recycle Bin retire failed: %v", e)
+		}
+		if _, statErr := os.Stat(src); !os.IsNotExist(statErr) {
+			t.Fatalf("expected old.exe moved to Recycle Bin, stat err=%v", statErr)
+		}
+		if len(s.v.Book.current().Exports) != 3 {
+			t.Fatalf("expected 3 retained exports, got %d", len(s.v.Book.current().Exports))
+		}
+		return
+	}
 	if e == nil || !strings.Contains(e.Error(), "废纸篓") {
 		t.Fatal(e)
 	}

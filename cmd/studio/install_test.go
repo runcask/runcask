@@ -16,8 +16,12 @@ import (
 func TestInstallPlan(t *testing.T) {
 	checks := []check{{Label: "npm"}, {Label: "node"}, {Label: "mvn", OK: true}, {Label: "mysql"}, {Label: "mysqld"}, {Label: "Java 8"}, {Label: "JDK 8"}, {Label: "jre21.zip"}, {Label: "other"}}
 	plan := repairPlan(checks, true)
-	if !slices.Equal(plan, []string{"node", "mysql@8.4", "jdk8", "jre21.zip"}) {
-		t.Fatal(plan)
+	wantPlan := []string{"node", "mysql@8.4", "jdk8", "jre21.zip"}
+	if runtime.GOOS == "windows" {
+		wantPlan = []string{"win-mysql-preview", "jre21.zip"}
+	}
+	if !slices.Equal(plan, wantPlan) {
+		t.Fatalf("repairPlan = %v, want %v", plan, wantPlan)
 	}
 	if _, err := prepareCommand(context.Background(), "", "brew", "unexpected"); err == nil {
 		t.Fatal("arbitrary package accepted")

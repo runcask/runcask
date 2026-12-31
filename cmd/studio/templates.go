@@ -36,10 +36,10 @@ func portableChoices(source string, o detect.Choices) (detect.Choices, error) {
 		}
 		if filepath.IsAbs(v) && filepath.IsAbs(source) {
 			rel, err := filepath.Rel(source, v)
-			if err != nil {
-				return o, err
+			if err != nil || !filepath.IsLocal(rel) {
+				return o, errors.New("模板只能包含项目内部的相对路径，请检查 SQL 和模块目录")
 			}
-			v = rel
+			v = filepath.ToSlash(rel)
 		}
 		if !filepath.IsLocal(v) || strings.ContainsAny(v, "\\:\x00") || strings.HasPrefix(v, "~") {
 			return o, errors.New("模板只能包含项目内部的相对路径，请检查 SQL 和模块目录")
