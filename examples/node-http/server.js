@@ -39,3 +39,6 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(port, host);
+for (const sig of ['SIGINT', 'SIGTERM']) {
+  process.on(sig, () => server.close(() => process.exit(0)));
+}

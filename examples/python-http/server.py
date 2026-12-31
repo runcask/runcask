@@ -1,11 +1,24 @@
 import json
 import os
+import signal
 import sqlite3
+import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 HOST = os.environ.get("HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORT", "8000"))
 SQLITE_PATH = os.environ.get("SQLITE_PATH", "")
+
+
+class LocalHTTPServer(HTTPServer):
+    allow_reuse_address = True
+
+    def server_bind(self):
+        # Skip socket.getfqdn() reverse DNS lookup, which can stall for 30s+ on isolated macOS hosts.
+        self.socket.bind(self.server_address)
+        self.server_address = self.socket.getsockname()
+        self.server_name = HOST
+        self.server_port = self.server_address[1]
 
 
 def next_visit():
@@ -52,4 +65,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    HTTPServer((HOST, PORT), Handler).serve_forever()
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    try:
+        LocalHTTPServer((HOST, PORT), Handler).serve_forever()
+    except (KeyboardInterrupt, SystemExit):
+        pass

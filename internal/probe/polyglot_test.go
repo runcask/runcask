@@ -85,7 +85,9 @@ func TestPythonSQLiteEndToEnd(t *testing.T) {
 		readyCh := make(chan string, 1)
 		errCh := make(chan error, 1)
 		go func() {
-			errCh <- probe.Persistent(ctx, probe.Config{Bundle: bundle}, dataRoot, func(string) {}, func(origin string) {
+			errCh <- probe.Persistent(ctx, probe.Config{Bundle: bundle}, dataRoot, func(stage string) {
+				t.Logf("stage: %s", stage)
+			}, func(origin string) {
 				readyCh <- origin
 			})
 		}()
@@ -151,7 +153,9 @@ func TestNodeHTTPEndToEnd(t *testing.T) {
 		readyCh := make(chan string, 1)
 		errCh := make(chan error, 1)
 		go func() {
-			errCh <- probe.Persistent(ctx, probe.Config{Bundle: bundle}, dataRoot, func(string) {}, func(origin string) {
+			errCh <- probe.Persistent(ctx, probe.Config{Bundle: bundle}, dataRoot, func(stage string) {
+				t.Logf("stage: %s", stage)
+			}, func(origin string) {
 				readyCh <- origin
 			})
 		}()
