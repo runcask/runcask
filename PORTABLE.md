@@ -4,7 +4,32 @@
 
 ## 第一次使用
 
-完整解压后打开 [Runcask.app](Runcask.app)，保留旁边的 bin、tools、Windows-C2C 和 examples。Mac 分发包只携带工具、离线组件和两个示例，不含 C2C 业务工程、个人数据库、历史版本和签名证书。首次使用可点「导入项目」选择工程，或点「试用计数器」自动填入示例目录、H2 和初始化脚本，核对后按向导构建。要添加另一个项目，点左侧项目名称旁的「＋」。每个项目单独保存数据。下文另有手动配置 SQLite 的步骤。
+完整解压后打开 [Runcask.app](Runcask.app)，保留旁边的 bin、tools、Windows-C2C 和 examples。Mac 和 Windows 分发包都附带四个示例（gradle-shop、service-group、python-http、node-http）。Lite 版按需下载运行库，完整包附带四个 Windows 离线组件。分发包不含 C2C 业务工程、个人数据库、历史版本和签名证书。首次使用可点「导入项目」选择工程，或点「试用计数器」自动填入示例目录、H2 和初始化脚本，核对后按向导构建。要添加另一个项目，点左侧项目名称旁的「＋」。每个项目单独保存数据。下文另有手动配置 SQLite 的步骤。
+
+### Python 与 Node.js 项目
+
+先试 `examples/python-http` 或 `examples/node-http`。构建电脑和接收电脑都需要对应的 Python 3 或 Node.js。工具按项目收集依赖，导出的应用不会附带 Python、Node.js 或多余的 JRE。可以用 `RUNCASK_PYTHON`、`RUNCASK_NODE` 指向可执行文件的绝对路径。
+
+在解压后的 Mac 工作台根目录运行下面的命令。Windows PowerShell 请将 `bin/runcask` 和 `bin/pack` 换成 `.\bin\runcask.exe` 和 `.\bin\pack.exe`。每次使用新的输出路径。示例项目标识只用于试用，正式项目请另选固定标识。
+
+```bash
+bin/runcask build -offline -db sqlite -sql seeds/visits.sql -health /health -out local/py-demo examples/python-http
+bin/pack -target windows -bundle local/py-demo -id p-707974686f6e3031 -title PyDemo -version 1.0.0 -dest local/exports/PyDemo.exe
+bin/runcask build -offline -db none -health /health -out local/node-demo examples/node-http
+bin/pack -target macos -bundle local/node-demo -id p-6e6f646564656d6f -title NodeDemo -version 1.0.0 -dest local/exports/NodeDemo-macOS.zip
+```
+
+- Python 依赖请写入 `requirements.txt`。仅有 `pyproject.toml` 或 `Pipfile` 时，请先导出依赖。离线安装前将匹配当前解释器的 wheel 放在本机目录，用 `PIP_FIND_LINKS` 指向它。FastAPI 启动需要 Uvicorn。Flask 支持模块顶层应用和常规 `create_app` 工厂。
+- Node.js 通过锁文件选择 npm、pnpm 或 Yarn。支持 npm 的 `package-lock.json` 和 `npm-shrinkwrap.json`。工具会运行构建脚本，随后用 Node 直接启动入口文件。使用 `next start` 时，请在 `scripts.build` 中调用 `next build` 生成生产版本。请用 `-module` 指定无法自动识别的入口。依赖 shell 命令串、特殊启动参数、外部工作区或自定义加载器的项目需要先调整启动方式。
+- 使用 Node.js 工作区时，请选择同时包含入口、锁文件和各子包的后端目录。构建会把内部依赖链接替换成实际文件，过滤安装器的本机路径记录。请先将目录外的本地包移入项目。若提示子包循环引用，请调整依赖关系后再构建。
+- 服务读取 `HOST`、`PORT` 并监听分配的本机地址。推荐提供无副作用的 `/health` 并设置 `-health /health`。默认检查可能会访问首页。持久化文件写入 `RUNCASK_DATA_DIR`，上传写入 `RUNCASK_UPLOAD_DIR`。请勿向程序目录写入数据库、缓存或上传文件。
+- SQLite 使用 `SQLITE_PATH`。Node 项目的 SQLite 初始化优先使用 `node:sqlite`，不可用时需要 Python 3 或 sqlite3。MySQL 和 PostgreSQL 使用 `DATABASE_URL` 或 `DB_HOST`、`DB_PORT`、`DB_NAME`、`DB_USER`、`DB_PASSWORD`。Redis 使用 `REDIS_URL`。这些参数只在选择相应组件后注入。不要把连接字符串或凭据写进日志。
+- Python 和 Node 项目可直接向 Runcask 管理的 PostgreSQL 17 实例导入普通 SQL，无需 Java、JDBC 驱动或 psql 命令行工具。Mac 使用 `bin/runcask deps postgresql` 准备组件。确认运行库损坏后可用 `bin/runcask deps -backup-corrupt postgresql` 备份并重装。
+- 构建报告出现 `NATIVE_MODULES` 时，请核对接收方系统、CPU 架构和解释器版本。建议在相同环境重新构建并试运行。能生成另一平台的安装包不代表已转换二进制依赖。发布前请人工检查配置、初始化数据和项目脚本。
+
+### 接收电脑需要准备什么
+
+Windows 的 Java 安装包会携带相应 JRE。Mac 的 Java 应用默认使用接收电脑的 Java。在 Mac 上选完整运行库，或给 `bin/pack -target macos` 指定 `-mac-jre`，可以内嵌架构匹配的 Mac Java。使用 MySQL、Redis 或 PostgreSQL 的 Mac 应用还需在接收电脑准备对应服务程序。Mac 应用包与 Mac 工作台使用不同的更新方式，独立应用换版请保留原项目 ID 并手动更换应用。
 
 ### 从首页继续上一次工作
 
@@ -143,17 +168,24 @@ bin/pack -bundle local/group -id p-7365727669636501 -title 多服务示例 -dest
 
 在「构建与打包 → 最近导出」点「全部校验」，会逐一检查当前项目的全部导出记录。中途可取消。历史导出和构建记录不再因条数上限自动丢弃仍在磁盘上的产物，列表默认折叠展示，可按需展开查看。缺少 .sha256 且安装包仍与导出记录一致时，可点「补回校验文件」。工具会重新计算摘要并仅创建缺失文件，已存在的文件不会被覆盖。
 
-## 1.6.0 的双端打包与升级
+## 双端打包与升级
 
-**Windows x64 打包工作台（v1.6.0 新增）**　在 Windows 10/11 上，解压 `Runcask-1.6.0-Windows-x64.zip` 双击 `Runcask-Studio.cmd`（或在源码根目录执行 `.\tools\build-windows.ps1` 后运行 `.\bin\studio.exe`）即可打开完整的图形打包工作台：
+**首次切换到新版 Mac Lite**　旧版工作台可能要求清单包含全部四个离线组件。1.6.0 完整版的内置更新器会拒绝 Lite 目标包，1.6.0 Lite 的内置更新器也可能在校验原目录时中止。即便已手动下载 JRE，旧程序仍会检查原始清单。
+
+1. 退出旧工作台，保留原目录和用户数据。把新版 Lite 完整解压到另一个目录，打开其中的 `Runcask.app`。
+2. 核对项目和数据。如需旧安装包或构建结果，将原目录的 `local/exports/` 复制到新目录，避免覆盖同名文件，再到「环境检查」重新检查。
+3. 确认项目可用后再处理旧目录。以后使用带有本次修复的工作台更新器，可识别完整包和 Lite 包。Lite 升级到 Lite 会保留用户另行下载的组件。同版本的不同包请手动解压，自动更新只安装更高版本。
+
+**Windows x64 打包工作台（v1.6.0 新增）**　在 Windows 10/11 上，解压 `Runcask-2.0.1-Windows-x64-Lite.zip` 双击 `Runcask-Studio.cmd`（或在源码根目录执行 `.\tools\build-windows.ps1` 后运行 `.\bin\studio.exe`）即可打开完整的图形打包工作台：
 - **模式自动区分**：可执行文件同级目录含 `app\manifest.json` 时以「已安装应用接收端」模式运行（数据位于 `%LOCALAPPDATA%\Runcask\<项目ID>`）；否则自动进入「打包工作台」模式（数据独立位于 `%LOCALAPPDATA%\Runcask-Studio`，也可通过 `--builder` 显式指定）。
 - **内置纯 Go 离线运行库下载与修复**：在 Windows 上点击「环境检查 → 自动配置缺失工具 / 备份异常文件并重新下载」，或在 PowerShell 运行 `.\bin\runcask.exe deps all` / `.\bin\runcask.exe deps -backup-corrupt jre.zip`，均由内置纯 Go 下载器完成 HTTPS 下载、SHA-256 校验与异常文件安全备份（无需 Bash / Homebrew），并自动解压便携 MySQL 8.4 / Garnet 缓存 / PostgreSQL 17 供 Windows 本机试导入与试运行。
 - **桌面原生交互**：支持原生文件夹选择窗口、资源管理器定位导出文件、系统托盘控制，以及安全将旧版本产物移入 Windows 回收站。
 
 **旧版 Project2App 与 Runcask 1.5.4 / 1.5.5 升级路径**　Runcask 1.6.0 兼容旧版 Project2App 的无数据库实例状态、旧版单文件安装包解包（含 `Project2App.exe` 与 `Runcask.exe` 启动器格式校验）以及旧版 Ed25519 更新清单（`Project2App feed v1` 与 `project2app-mac-arm64`）。不同版本的升级方式如下：
 - **Windows 接收端**：改名前的 `Project2App` 客户端请直接运行新版 Runcask `.exe` 安装包完成一次性迁移。安装器会自动检测 `%LOCALAPPDATA%\Project2App\<项目ID>`，先校验兼容性并创建冷备份，再经校验迁移数据、备份和更新订阅到 `%LOCALAPPDATA%\Runcask\<项目ID>`（若新旧目录同时存在数据，或迁移中断后新目录数据缺失/与迁移记录不一致，将中止自动恢复并提示可用归档和备份路径，绝不覆盖业务数据）。迁移后或 `Runcask 1.5.4+` Windows 客户端均可继续使用在线自动更新。
-- **Mac 构建端（从 `Project2App` 或 `Runcask 1.5.4` 升级）**：由于改名前 `Project2App` 使用旧签名前缀，而 `Runcask 1.5.4` 的更新器仅校验固定 17 项文件清单（未包含后续新增的 `tools/windows-deps.sh`），两者均无法直接自动升级到标准 `Runcask-1.5.6-Mac.zip`。建议完整解压新版 `Runcask-1.5.6-Mac.zip` 并打开 `Runcask.app` 完成手动替换：工作台会自动沿用 `~/Library/Application Support/Runcask/`（或旧 `Project2App/`）下的项目清单、运行库、密钥以及最近一次明确的更新偏好（若此前已取消订阅则不会自动重新开启；历史目录自动安装开关不一致时默认关闭自动安装）；如需沿用旧解压目录里的历史构建和安装包，请将旧目录的 `local/exports/` 复制到新目录再点「环境检查 → 重新检查」。若发布方需要让 `Runcask 1.5.4` Mac 客户端直接在线自动升级到 `1.5.6`，可使用 `python3 -B tools/mac-release.py --compat-154` 生成兼容 1.5.4 清单布局的过渡分发包（该包将 `windows-deps.sh` 封装在已签名的 `Runcask.app/Contents/Resources/` 内，工作台一键修复同样可用）。由于同版本号 `1.5.6` 的过渡包与标准包内容不同且更新发布器启用防降级校验，发布方应分别维护两个独立更新清单（例如面向 `1.5.4` 用户的 `update-mac-compat154.json` 和面向 `1.5.5+` 用户的 `update-mac.json`）；后续发布 `1.5.7` 及更高版本时，两个清单即可统一指向标准分发包。
-- **Mac 构建端（从 `Runcask 1.5.5` 及以后升级）**：`Runcask 1.5.5` Mac 客户端可直接在线自动升级至标准 `Runcask-1.5.6-Mac.zip`。自 `v1.5.6` 起，Mac 更新器改为按 `distribution.json` 清单动态核验与原子替换受管文件，后续版本增删受管脚本均支持直接自动升级与失败回滚。
+- **Mac 原 Project2App 用户**　改名前客户端使用不同的签名前缀。请手动解压新版。工作台沿用 `~/Library/Application Support/Runcask/` 或旧 `Project2App/` 下的项目、运行库、密钥和更新偏好。取消的订阅不会自动重开，历史目录的自动安装设置冲突时默认关闭。
+- **Mac 1.5.4 用户**　旧更新器要求固定的 17 项清单。可手动安装，或由发布方在准备好离线组件后用 `python3 -B tools/mac-release.py --local --compat-154 dist/Runcask-Mac-compat154.zip` 生成本地过渡测试包。该包把 `windows-deps.sh` 放进 `Runcask.app/Contents/Resources/`。正式分发见发布前检查。不同内容的同版本包要使用独立的更新清单。
+- **Mac 1.5.5 及以后的旧完整版用户**　请使用含四个离线组件的更高版本标准完整包更新，或按上面步骤手动换用 Lite。发布方应在原版客户端实测对应更新包。修复后的更新器不能替换旧程序里已经编译好的首次升级逻辑。
 - **发布端过渡签名**：如仍需向改名前的旧 `Project2App` 客户端推送旧格式（含 `Project2App.exe`）过渡更新，可使用 `bin/pack update-feed -legacy-signature` 显式按旧前缀签名。
 
 **SQL 风险预览覆盖范围**　SQL 预览与扫描会在方言词法分析后检查常见的删表/截断（`DROP TABLE` / `DROP DATABASE` / `DROP SCHEMA` / `TRUNCATE`）以及无条件或常见恒真条件 `DELETE`（含 `WITH` 数据修改 CTE、`EXPLAIN ANALYZE`、以及 `WHERE TRUE OR ...`、`WHERE 1=1 OR ...`、`NOT (1=2)` 等布尔/算术恒真表达式）。静态扫描无法穷尽复杂业务表达式、触发器、存储过程或数据库函数副作用，请在导入前人工复核脚本并以临时试导入结果为准。

@@ -180,14 +180,14 @@ func (s *studio) installWithOptions(ctx context.Context, approved string, backup
 		}
 		sub, cancel := context.WithTimeout(ctx, 20*time.Minute)
 		var err error
-		if runtime.GOOS == "windows" {
+		if runtime.GOOS == "windows" || (runtime.GOOS == "darwin" && slices.Contains([]string{"postgresql", "gradle", "gradle9"}, item)) {
 			err = runtimefetch.Prepare(sub, s.base, item, runtimefetch.Options{
 				BackupCorrupt: itemCorrupt,
 				Log:           func(msg string) { s.note(msg) },
 			})
 		} else {
 			cmd, e := prepareCommandWithOptions(sub, s.base, brewPath(), item, itemCorrupt)
-			if e != nil && runtimefetch.SupportedItem(item) && item != "postgresql" {
+			if e != nil && runtimefetch.SupportedItem(item) {
 				// Pure-Go fallback on macOS if a shell downloader script is absent.
 				err = runtimefetch.Prepare(sub, s.base, item, runtimefetch.Options{
 					BackupCorrupt: itemCorrupt,

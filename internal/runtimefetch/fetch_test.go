@@ -1,9 +1,11 @@
 package runtimefetch
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -194,5 +196,113 @@ func TestDownloadProgressFormattingAndThrottling(t *testing.T) {
 	tr.Finish()
 	if len(msgs) != 1 || !strings.Contains(msgs[0], "2.0 / 10.0 MiB") {
 		t.Fatalf("expected final progress emission, got %v", msgs)
+	}
+}
+
+func TestPublishRuntimeRollback(t *testing.T) {
+	for _, dir := range []bool{false, true} {
+		root := t.TempDir()
+		dest := filepath.Join(root, "runtime")
+		file := dest
+		if dir {
+			if err := os.Mkdir(dest, 0700); err != nil {
+				t.Fatal(err)
+			}
+			file = filepath.Join(dest, "data")
+		}
+		if err := os.WriteFile(file, []byte("original"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		stage := filepath.Join(root, "missing")
+		if err := publishPrepared(t.Context(), stage, dest, true, Options{BackupCorrupt: true}); err == nil {
+			t.Fatal("failed rename succeeded")
+		}
+		if b, err := os.ReadFile(file); err != nil || string(b) != "original" {
+			t.Fatalf("previous installation missing: %v", err)
+		}
+		if err := os.WriteFile(stage, []byte("replacement"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := publishPrepared(t.Context(), stage, dest, false, Options{}); err == nil {
+			t.Fatal("silently replaced an unexpected installation")
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if err := publishPrepared(ctx, stage, dest, true, Options{BackupCorrupt: true}); !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+		if b, err := os.ReadFile(file); err != nil || string(b) != "original" {
+			t.Fatalf("lost previous installation: %v", err)
+		}
+		if matches, _ := filepath.Glob(dest + ".corrupt-*"); len(matches) > 0 {
+			t.Fatalf("unexpected backups %v", matches)
+		}
+	}
+}
+
+func TestMacRuntimeValidation(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires POSIX file modes")
+	}
+	for _, tc := range []struct {
+		item, sub, sha string
+		files          []string
+	}{
+		{"gradle", gradle8Spec.Name, gradle8Spec.SHA256, []string{"bin/gradle", "lib/gradle-launcher-8.14.3.jar"}},
+		{"gradle9", gradle9Spec.Name, gradle9Spec.SHA256, []string{"bin/gradle", "lib/gradle-launcher-9.2.1.jar"}},
+		{"postgresql", "pg17", macPostgresSpec().SHA256, []string{"bin/postgres", "bin/initdb", "bin/pg_ctl", "share/postgresql/postgres.bki"}},
+	} {
+		t.Run(tc.item, func(t *testing.T) {
+			root := t.TempDir()
+			dir := filepath.Join(root, tc.sub)
+			verify := func() error { return VerifyUnpackedForOS(t.Context(), tc.item, root, "darwin") }
+			if err := verify(); !errors.Is(err, ErrNotInstalled) {
+				t.Fatal(err)
+			}
+			for _, name := range tc.files {
+				dest := filepath.Join(dir, name)
+				if err := os.MkdirAll(filepath.Dir(dest), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(dest, []byte("valid"), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := verify(); err == nil {
+				t.Fatal("missing version marker accepted")
+			}
+			if err := os.WriteFile(filepath.Join(dir, ".verified"), []byte(tc.sha+"\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := verify(); err != nil {
+				t.Fatal(err)
+			}
+			bin := filepath.Join(dir, tc.files[0])
+			if err := os.Chmod(bin, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := verify(); err == nil {
+				t.Fatal("non-executable command accepted")
+			}
+			if err := os.Chmod(bin, 0700); err != nil {
+				t.Fatal(err)
+			}
+			entries, err := collectDirManifest(t.Context(), dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := writeDirVerification(dir, tc.sha, entries); err != nil {
+				t.Fatal(err)
+			}
+			if err := verify(); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, tc.files[len(tc.files)-1]), []byte("stale"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := verify(); err == nil {
+				t.Fatal("same-size corruption accepted")
+			}
+		})
 	}
 }

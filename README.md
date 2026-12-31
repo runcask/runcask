@@ -10,7 +10,7 @@
   <b>简体中文</b> | <a href="README.en.md">English</a> | <a href="CHANGELOG.md">更新日志</a>
 </p>
 
-> **把本地 Java / Python / Node.js 后端及全栈项目，在 macOS 或 Windows 上一键打包成可独立运行、数据留存本机的 Windows x64 `.exe` 与 macOS `.app.zip` 桌面安装包。**
+> **把 Java、Python 和 Node.js 项目打包成 Windows x64 安装程序或 macOS 应用，在接收电脑上运行真实服务并保留本地数据。**
 
 [![CI](https://github.com/runcask/runcask/actions/workflows/ci.yml/badge.svg)](https://github.com/runcask/runcask/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/badge/version-2.0.1-18181b.svg)](CHANGELOG.md)
@@ -19,7 +19,9 @@
 [![Target](https://img.shields.io/badge/Target-Windows%20x64%20%26%20macOS-0078d4.svg)](#当前状态与适用范围)
 [![License](https://img.shields.io/badge/License-MIT-10695c.svg)](LICENSE)
 
-Runcask 是一个**零外部 Go 依赖（纯 Go 标准库 + 原生桌面壳/托盘）**的跨平台打包工作台与命令行工具链。无论在 **macOS** 还是 **Windows x64** 上，它都能自动扫描、构建、审计并封装 **Java（Maven / Gradle / 可执行 JAR & WAR）、Python（FastAPI / Flask / Django / HTTP）与 Node.js（Express / NestJS / Next.js / Fastify / HTTP）** 项目，按需内嵌精简运行库（JRE、MySQL 8.4 / PostgreSQL 17 / H2 / SQLite、Garnet 缓存），一键导出 **Windows x64 单文件 `.exe` 安装包** 或 **macOS 独立 `.app.zip` 应用包**，启动后在接收方本机运行真实服务并将数据持久化在本地。
+Runcask 提供桌面工作台和命令行工具，Go 代码仅依赖标准库。你可以在 macOS 或 Windows x64 上扫描项目、检查配置、试导入 SQL，最后导出 Windows `.exe` 或 macOS 应用压缩包。
+
+**接收端要求**　Python 与 Node.js 项目需要接收电脑安装对应解释器。Windows Java 安装包内含 JRE，Mac 可按需内嵌匹配架构的 Java。带有原生依赖的项目请在目标系统和架构上试运行。详见[试用指南](PORTABLE.md)。
 
 <p align="center">
   <img src="docs/screenshots/overview-light.png" alt="Runcask 亮色外观" width="49%">
@@ -71,12 +73,12 @@ Runcask 是一个**零外部 Go 依赖（纯 Go 标准库 + 原生桌面壳/托�
 - **版本**：`v2.0.1`（支持 **Java / Python / Node.js 多语言项目**、**macOS + Windows x64 双向构建** 与 **Windows `.exe` + macOS `.app.zip` 双目标导出**）
 - **双端打包工作台（macOS + Windows x64）**：
   - **macOS 构建端**：已在 Apple Silicon macOS 完成端到端构建、试导入、WebKit 工作台全流程、并发竞争检测与真实旧版在线升级验证（同时编译 Apple Silicon 与 Intel 双架构通用二进制）。
-  - **Windows x64 构建端（v1.6.0 新增）**：现在可以直接在 Windows 10/11 上原生构建并打开打包工作台（`.\tools\build-windows.ps1` 后运行 `bin\studio.exe`，或解压 `Runcask-1.6.0-Windows-x64.zip` 双击 `Runcask-Studio.cmd`），通过内置纯 Go 下载器（`bin\runcask.exe deps` 或界面一键配置）下载校验离线运行库、在 Windows 本机预览/试导入并导出单文件 `.exe` 安装包；工作台自动按是否存在 `app/manifest.json` 区分「打包工作台（`%LOCALAPPDATA%\Runcask-Studio`）」与「已安装应用接收端（`%LOCALAPPDATA%\Runcask\<项目ID>`）」。Windows 打包端与接收端均待在真实 Windows 10/11 电脑完成实机验收（验收清单见 [docs/WINDOWS_QA.md](docs/WINDOWS_QA.md)）。
-  - **下一阶段路线图（v1.7.0 规划）**：支持从 macOS / Windows 导出面向 macOS 接收端的独立应用安装包。
+  - **Windows x64 构建端**　解压 `Runcask-2.0.1-Windows-x64-Lite.zip`，双击 `Runcask-Studio.cmd`。可用 `.\bin\runcask.exe deps` 或图形界面准备组件。实机验收步骤见 [Windows 检查清单](docs/WINDOWS_QA.md)。
+  - **Mac 导出**　工作台支持单独导出 Mac 应用。Mac 构建的启动器为通用二进制，Windows 交叉编译的 Mac 启动器请核对架构。
 - **从旧版升级与迁移**：
-  - **改名前 `Project2App` 用户**：请完成一次性手动过渡——Windows 接收端直接运行新版 Runcask `.exe` 安装包自动备份并迁移旧数据至 `%LOCALAPPDATA%\Runcask\<项目ID>`；macOS 完整解压 `Runcask-1.6.0-Mac.zip` 打开 `Runcask.app`（自动沿用原数据目录中的项目清单、运行库和密钥，如需保留旧构建与导出包请复制旧目录 `local/exports/`）。
-  - **`Runcask 1.5.4` Mac 用户**：由于 1.5.4 更新器使用固定 17 项文件清单（未包含后续新增的 `tools/windows-deps.sh`），无法直接在线自动升级到标准 `1.5.5+` 分发包；请手动解压 `Runcask-1.6.0-Mac.zip` 替换，或使用发布方通过 `python3 -B tools/mac-release.py --compat-154` 生成的 1.5.4 兼容过渡包（需单独使用如 `update-mac-compat154.json` 清单，与面向 `1.5.5+` 的 `update-mac.json` 分开）自动升级。
-  - **`Runcask 1.5.5+` 用户**：Mac 1.5.5+ 客户端可直接在线自动升级至标准 `Runcask-1.6.0-Mac.zip`；Windows 接收端 Runcask 1.5.4+ 客户端支持直接在线自动更新。
+  - **原 Project2App 用户**　Windows 直接运行新版安装程序完成迁移。Mac 将工作台解压到新的目录，原用户数据保留。
+  - **旧版 Mac 工作台**　首次换用新版 Lite 时，请退出旧工作台，将新包完整解压到另一目录。1.6.0 完整版自带的更新器也会拒绝 Lite 包。保留用户数据并参阅[升级说明](PORTABLE.md#双端打包与升级)。
+  - **已发布应用**　Windows 应用可订阅项目签名清单。Mac 独立应用请保留项目 ID，手动换版。
 - **系统签名说明**：默认构建使用本地签名（未提交 Apple 公证 / 未做 Windows 代码签名），换机首次运行可能触发 Gatekeeper 或 Windows SmartScreen 提示；正式分发可通过环境变量配置代码签名与公证参数（详见 [PORTABLE.md](PORTABLE.md#发布前检查)）。
 
 ---
@@ -130,7 +132,7 @@ bash tools/build-desktop.sh
 
 ### 2. 试用内置示例工程
 
-仓库 [examples/](examples) 目录自带 6 个可直接构建的示例工程：
+仓库 [examples/](examples) 目录提供 8 个示例，便携工作台附带其中的 gradle-shop、service-group、python-http 和 node-http。
 
 - [examples/gradle-shop](examples/gradle-shop)：带持久化计数器的 Gradle + Java HTTP 示例（支持 H2 / SQLite / PostgreSQL 17）
 - [examples/service-group](examples/service-group)：三服务联动示例（`portal -> stock -> prices`，使用 `runcask.json`）
@@ -138,8 +140,12 @@ bash tools/build-desktop.sh
 - [examples/http8](examples/http8)：Java 8 普通 HTTP 示例
 - [examples/micronaut17](examples/micronaut17)：Micronaut + Java 17 示例
 - [examples/quarkus21](examples/quarkus21)：Quarkus + Java 21 示例
+- [examples/python-http](examples/python-http) 使用 Python 3 和 SQLite 保存访问次数
+- [examples/node-http](examples/node-http) 使用 Node.js 和本地文件保存访问次数
 
-命令行快速构建示例（全新克隆环境可直接执行）：
+[试用指南](PORTABLE.md) 提供这两个项目的完整打包命令和运行时环境变量。
+
+构建桌面工具并安装 JDK 17 后，可用以下命令试打包 Java 计数器。
 
 ```bash
 # 1. 准备示例所需的便携构建工具与 Windows JRE 17 离线运行库（均校验 SHA-256）
@@ -164,11 +170,12 @@ bash tools/windows-deps.sh all
 bin/runcask doctor -full
 
 # 本地临时签名 Mac 分发包与 Windows x64 便携打包工作台
-python3 -B tools/mac-release.py --local local/exports/Runcask-1.6.0-Mac.zip
-python3 -B tools/win-release.py local/exports/Runcask-1.6.0-Windows-x64.zip
+python3 -B tools/mac-release.py --local local/exports/Runcask-2.0.1-Mac.zip
+python3 -B tools/win-release.py local/exports/Runcask-2.0.1-Windows-x64.zip
 
 # 使用 WebKit 自动走完向导、SQL 预览、打包、校验与服务启停验证
-python3 -B tools/ui-smoke.py local/exports/Runcask-1.6.0-Mac.zip
+python3 -B tools/ui-smoke.py local/exports/Runcask-2.0.1-Mac.zip
+# 装有 Python 3 和 Node.js 时，可追加 --polyglot 验证两个示例的导入、导出和运行
 ```
 
 ---
@@ -179,7 +186,7 @@ python3 -B tools/ui-smoke.py local/exports/Runcask-1.6.0-Mac.zip
 Runcask/
 ├── cmd/
 │   ├── builder/       # runcask CLI（scan / build / verify / report）
-│   ├── pack/          # pack CLI（打包 Windows .exe / 生成 Ed25519 更新清单）
+│   ├── pack/          # pack CLI（导出 Windows / macOS 应用、生成项目更新清单）
 │   ├── setup/         # Windows 自解压图形安装器（setup-stub.exe）
 │   ├── studio/        # 本机桌面工作台服务端与内嵌 Web UI（studio / studio.exe）
 │   └── runtimecheck/  # Windows 试解压与运行库自检辅助工具

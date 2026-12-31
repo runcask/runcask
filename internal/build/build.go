@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runcask/internal/detect"
+	"runcask/internal/jvm"
 	"strings"
 	"time"
 )
@@ -53,6 +54,7 @@ type Report struct {
 	Revision                               string
 	Worktree                               string
 	BuiltUTC, StartClass, Node, NPM, Maven string
+	Python                                 string `json:",omitempty"`
 	Steps                                  []Step
 	Inputs, Files                          []Entry
 }
@@ -71,8 +73,24 @@ func (o Options) commands(module string) [][]string {
 	}
 	return [][]string{n, {"npm", "run", "build:prod"}, m}
 }
-func version(ctx context.Context, tool, dir string) string {
-	cmd := exec.CommandContext(ctx, tool, "--version")
+func (o Options) configureNode(cmd *exec.Cmd, tool string) {
+	if tool != "npm" && tool != "pnpm" && tool != "yarn" && tool != "node" {
+		return
+	}
+	if cmd.Env == nil {
+		cmd.Env = os.Environ()
+	}
+	if node := jvm.FindNode(); node != "" {
+		cmd.Env = append(cmd.Env, "PATH="+filepath.Dir(node)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	}
+	if o.Offline {
+		cmd.Env = append(cmd.Env, "YARN_ENABLE_NETWORK=false", "COREPACK_ENABLE_NETWORK=0", "npm_config_offline=true")
+	}
+}
+
+func (o Options) version(ctx context.Context, tool, dir string) string {
+	cmd := exec.CommandContext(ctx, jvm.ResolveTool(tool), "--version")
+	o.configureNode(cmd, tool)
 	cmd.Dir = dir
 	b, e := cmd.Output()
 	if e != nil {
@@ -104,11 +122,31 @@ func outputPath(root, out string) (string, error) {
 	if e != nil {
 		return "", e
 	}
-	parent, e := filepath.EvalSymlinks(filepath.Dir(out))
-	if e != nil {
-		return "", errors.New("OUT_PARENT 输出父目录必须存在")
+	// Fresh portable installs have no local/ directory. Check the nearest
+	// existing ancestor before creating anything, including through aliases.
+	ancestor := filepath.Dir(out)
+	for {
+		_, err := os.Lstat(ancestor)
+		if err == nil {
+			break
+		}
+		if !os.IsNotExist(err) || filepath.Dir(ancestor) == ancestor {
+			return "", fmt.Errorf("OUT_PARENT 无法访问输出父目录: %w", err)
+		}
+		ancestor = filepath.Dir(ancestor)
 	}
-	out = filepath.Join(parent, filepath.Base(out))
+	parent, e := filepath.EvalSymlinks(ancestor)
+	if e != nil {
+		return "", fmt.Errorf("OUT_PARENT 无法解析输出父目录: %w", e)
+	}
+	if st, err := os.Stat(parent); err != nil || !st.IsDir() {
+		return "", errors.New("OUT_PARENT 输出父路径必须是目录")
+	}
+	suffix, e := filepath.Rel(ancestor, out)
+	if e != nil || !filepath.IsLocal(suffix) {
+		return "", errors.New("OUT_PARENT 输出路径无效")
+	}
+	out = filepath.Join(parent, suffix)
 	abs, e := filepath.Abs(root)
 	if e != nil {
 		return "", e
@@ -148,6 +186,9 @@ func Run(ctx context.Context, root, out string, o Options) (Report, error) {
 	dst, e := outputPath(root, out)
 	if e != nil {
 		return rep, e
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0700); err != nil {
+		return rep, fmt.Errorf("OUT_PARENT 创建输出父目录失败: %w", err)
 	}
 	tmp, e := os.MkdirTemp(filepath.Dir(dst), ".runcask-")
 	if e != nil {
@@ -195,11 +236,11 @@ func Run(ctx context.Context, root, out string, o Options) (Report, error) {
 			return rep, e
 		}
 	} else {
-		rep.Node = version(ctx, "node", tmp)
-		rep.NPM = version(ctx, "npm", tmp)
+		rep.Node = o.version(ctx, "node", tmp)
+		rep.NPM = o.version(ctx, "npm", tmp)
 	}
 	if !hit.Java {
-		rep.Maven = version(ctx, "mvn", tmp)
+		rep.Maven = o.version(ctx, "mvn", tmp)
 	}
 	for i, args := range o.commands(p.Module) {
 		if i < 2 && hit.Web {
@@ -218,12 +259,13 @@ func Run(ctx context.Context, root, out string, o Options) (Report, error) {
 		o.mark(i+2, []string{"安装前端依赖", "编译 Vue 页面", "编译 Spring Boot 后端"}[i])
 		step := Step{Command: strings.Join(args, " ")}
 		fmt.Fprintf(os.Stderr, "[%d/3] %s\n", i+1, step.Command)
-		cmd := exec.CommandContext(ctx, args[0], args[1:]...)
+		cmd := exec.CommandContext(ctx, jvm.ResolveTool(args[0]), args[1:]...)
 		cmd.Dir = filepath.Join(src, sub)
 		if e = o.repository(cmd, tmp); e != nil {
 			return rep, e
 		}
 		cmd.Env = append(os.Environ(), "npm_config_logs_dir="+filepath.Join(tmp, "npm-logs"), "npm_config_update_notifier=false")
+		o.configureNode(cmd, args[0])
 		start := time.Now()
 		// Do not persist raw tool output in reports or API. Optionally tee to a private local file.
 		if e = runCommandLog(ctx, cmd, []string{"NPM_CI", "VITE", "MAVEN"}[i], o.LogFile); e != nil {
@@ -246,6 +288,7 @@ func finish(ctx context.Context, rep Report, bundle, dst string) (Report, error)
 	if e != nil {
 		return rep, e
 	}
+	rep.noteNativeModules()
 	rep.BuiltUTC = time.Now().UTC().Format(time.RFC3339)
 	b, e := json.MarshalIndent(rep, "", "  ")
 	if e != nil {
@@ -266,6 +309,16 @@ func finish(ctx context.Context, rep Report, bundle, dst string) (Report, error)
 	return rep, os.Rename(bundle, dst)
 }
 func Verify(dir string) error { return VerifyContext(context.Background(), dir) }
+
+// ParseManifest validates the schema shared by build directories and portable app archives.
+func ParseManifest(b []byte) (Report, error) {
+	var r Report
+	if json.Unmarshal(b, &r) != nil || r.Project.Version != detect.Version || len(r.Files) < 1 || (r.Project.Adapt == nil && len(r.Files) < 3) {
+		return Report{}, errors.New("MANIFEST 构建清单无效")
+	}
+	return r, nil
+}
+
 func VerifyContext(ctx context.Context, dir string) error {
 	if e := ctx.Err(); e != nil {
 		return e
@@ -278,9 +331,9 @@ func VerifyContext(ctx context.Context, dir string) error {
 	if e != nil {
 		return e
 	}
-	var r Report
-	if json.Unmarshal(b, &r) != nil || r.Project.Version != detect.Version || len(r.Files) < 1 || (r.Project.Adapt == nil && len(r.Files) < 3) {
-		return errors.New("MANIFEST 构建清单无效")
+	r, e := ParseManifest(b)
+	if e != nil {
+		return e
 	}
 	got, e := inventoryContext(ctx, dir)
 	if e != nil {

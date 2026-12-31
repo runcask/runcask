@@ -14,7 +14,7 @@ import (
 
 func main() { os.Exit(run(os.Args[1:])) }
 func usage() {
-	fmt.Fprintln(os.Stderr, "Runcask v"+detect.ToolVersion+"\n  runcask deps [-deps Windows-C2C/deps] [-backup-corrupt] [all|jre.zip|...|gradle|h2|sqlite|postgresql]\n  runcask doctor [-deps Windows-C2C/deps] [-full] [-json] [项目根目录]\n  runcask scan [-json] 项目根目录\n  runcask build -out 新目录 [-offline] [-official] 项目根目录\n  runcask verify 构建目录\n  runcask report 构建目录\n仅对可信源码调用 build，它将执行项目脚本。")
+	fmt.Fprintln(os.Stderr, "Runcask v"+detect.ToolVersion+"\n  runcask deps [-deps Windows-C2C/deps] [-backup-corrupt] [all|jre.zip|...|gradle|gradle9|h2|sqlite|postgresql|win-mysql-preview|win-cache-preview]\n  runcask doctor [-deps Windows-C2C/deps] [-full] [-json] [项目根目录]\n  runcask scan [-json] 项目根目录\n  runcask build -out 新目录 [-offline] [-official] 项目根目录\n  runcask verify 构建目录\n  runcask report 构建目录\n仅对可信源码调用 build，它将执行项目脚本。")
 }
 func run(args []string) int {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
@@ -115,6 +115,11 @@ func run(args []string) int {
 				return 1
 			}
 		} else {
+			for _, note := range report.Project.Findings {
+				if note.Level == "warning" {
+					fmt.Fprintf(os.Stderr, "[%s] %s\n", note.Code, note.Message)
+				}
+			}
 			fmt.Printf("构建通过，已校验 %d 个文件。仅供内部使用。\n%s\n", len(report.Files), dest)
 		}
 		return 0

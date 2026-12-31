@@ -14,7 +14,7 @@ func runDeps(args []string) int {
 	depsDir := opts.String("deps", "", "Windows 离线运行库目录（默认 Windows-C2C/deps）")
 	backup := opts.Bool("backup-corrupt", false, "下载并校验通过后，将已有的异常文件备份为 *.corrupt-* 再写入")
 	if opts.Parse(args) != nil {
-		fmt.Fprintln(os.Stderr, "用法: runcask deps [-deps Windows-C2C/deps] [-backup-corrupt] [all|jre.zip|mysql.zip|dotnet.zip|win-x64-based-readytorun.zip|jre8.zip|jre21.zip|jre25.zip|gradle|gradle9|h2|sqlite|postgresql ...]")
+		fmt.Fprintln(os.Stderr, "用法: runcask deps [-deps Windows-C2C/deps] [-backup-corrupt] [all|jre.zip|mysql.zip|dotnet.zip|win-x64-based-readytorun.zip|jre8.zip|jre21.zip|jre25.zip|gradle|gradle9|h2|sqlite|postgresql|win-mysql-preview|win-cache-preview ...]")
 		return 2
 	}
 	items := opts.Args()

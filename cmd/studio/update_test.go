@@ -15,6 +15,21 @@ import (
 	"time"
 )
 
+func TestDesktopUpdateSupport(t *testing.T) {
+	s := library(t)
+	s.v.Mode = "desktop"
+	s.ctx = t.Context()
+	s.initUpdates()
+	if s.v.Updates.Available != (runtime.GOOS == "windows") {
+		t.Fatalf("incorrect desktop update channel: %+v", s.v.Updates)
+	}
+	if runtime.GOOS != "windows" {
+		if s.v.Updates.Status == "" || s.updateAction(request{Action: "disableUpdates"}) == nil {
+			t.Fatal("standalone Mac app exposed a program update action")
+		}
+	}
+}
+
 func TestAutoChannel(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("macOS builder self-update channel test")

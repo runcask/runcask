@@ -55,6 +55,11 @@ func doctorDepsCmd(item string, backupCorrupt bool) string {
 		return `bin\runcask.exe deps ` + item
 	}
 	switch item {
+	case "postgresql", "gradle", "gradle9":
+		if backupCorrupt {
+			return "bin/runcask deps -backup-corrupt " + item
+		}
+		return "bin/runcask deps " + item
 	case "jre.zip", "mysql.zip", "dotnet.zip", "win-x64-based-readytorun.zip":
 		if backupCorrupt {
 			return "bash tools/windows-deps.sh --backup-corrupt " + item
@@ -124,6 +129,25 @@ func runDoctor(args []string) int {
 			report.Ready = false
 		}
 		report.Checks = append(report.Checks, doctorItem{Group: group, Name: name, Path: path, OK: ok, Detail: detail, Fix: fix})
+	}
+
+	checkPreview := func(item, name, dir string, optional bool) {
+		home := jvm.Portable()
+		checkPath := filepath.Join(home, dir)
+		err := runtimefetch.VerifyUnpacked(context.Background(), item, home)
+		missing := errors.Is(err, runtimefetch.ErrNotInstalled)
+		detail := ""
+		if err != nil && !missing {
+			detail = err.Error()
+		}
+		fix := doctorDepsCmd(item, err != nil && !missing)
+		if missing && optional {
+			// Existing system installations can supply MySQL and Redis. Do not
+			// make a portable runtime a prerequisite for an export-only workflow.
+			report.Checks = append(report.Checks, doctorItem{Group: "可选运行库", Name: name, Path: checkPath, Fix: "本机预览需要相应服务，可安装便携组件 " + fix})
+			return
+		}
+		add("运行", name, checkPath, err == nil, detail, fix)
 	}
 
 	// Windows stub & launcher binaries built by tools/build-desktop.sh (verify PE AMD64 integrity)
@@ -262,7 +286,7 @@ func runDoctor(args []string) int {
 				checkLocalJDK(p.JVM(), needJDK)
 			}
 			for _, tool := range tools {
-				bin := tool
+				bin := jvm.ResolveTool(tool)
 				fix := "brew install " + tool
 				if runtime.GOOS == "windows" {
 					fix = "请安装 " + tool + " 并加入系统 PATH"
@@ -323,11 +347,8 @@ func runDoctor(args []string) int {
 					detail = err.Error()
 				}
 				add("Windows 运行库", "pg17-windows.txz", pgWin, err == nil, detail, doctorDepsCmd("postgresql", corrupt))
-				if runtime.GOOS == "windows" {
-					pgDir := filepath.Join(jvm.Portable(), "pg17")
-					if verr := runtimefetch.VerifyUnpacked(context.Background(), "postgresql", jvm.Portable()); verr != nil && !errors.Is(verr, runtimefetch.ErrNotInstalled) {
-						add("运行", "PostgreSQL 17", pgDir, false, verr.Error(), doctorDepsCmd("postgresql", true))
-					}
+				if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+					checkPreview("postgresql", "PostgreSQL 17", "pg17", false)
 				}
 			}
 			if p.IsJava() {
@@ -336,20 +357,14 @@ func runDoctor(args []string) int {
 			if *full || p.MySQL() {
 				checkWinDep("mysql.zip")
 				if runtime.GOOS == "windows" {
-					mysqlDir := filepath.Join(jvm.Portable(), "mysql84")
-					if verr := runtimefetch.VerifyUnpacked(context.Background(), "win-mysql-preview", jvm.Portable()); verr != nil && !errors.Is(verr, runtimefetch.ErrNotInstalled) {
-						add("运行", "MySQL 8.4 预览库", mysqlDir, false, verr.Error(), doctorDepsCmd("win-mysql-preview", true))
-					}
+					checkPreview("win-mysql-preview", "MySQL 8.4 预览库", "mysql84", true)
 				}
 			}
 			if *full || p.Adapt == nil || p.Redis {
 				checkWinDep("dotnet.zip")
 				checkWinDep("win-x64-based-readytorun.zip")
 				if runtime.GOOS == "windows" {
-					garnetDir := filepath.Join(jvm.Portable(), "garnet")
-					if verr := runtimefetch.VerifyUnpacked(context.Background(), "win-cache-preview", jvm.Portable()); verr != nil && !errors.Is(verr, runtimefetch.ErrNotInstalled) {
-						add("运行", "Garnet 缓存预览库", garnetDir, false, verr.Error(), doctorDepsCmd("win-cache-preview", true))
-					}
+					checkPreview("win-cache-preview", "Garnet 缓存预览库", "garnet", true)
 				}
 			}
 		}

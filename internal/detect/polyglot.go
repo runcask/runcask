@@ -12,11 +12,11 @@ import (
 )
 
 var (
-	asgiTargetRe   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.]*:[A-Za-z_][A-Za-z0-9_]*$`)
-	flaskAppRe     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.]*(?::[A-Za-z_][A-Za-z0-9_]*)?$`)
+	asgiTargetRe   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*:[A-Za-z_][A-Za-z0-9_]*$`)
+	flaskAppRe     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*(?::[A-Za-z_][A-Za-z0-9_]*)?$`)
 	nodeStartCmdRe = regexp.MustCompile(`^node(?:\.exe)?\s+(?:--[a-zA-Z0-9_-]+(?:=[^\s]+)?\s+)*([A-Za-z0-9_./-]+\.(?:c|m)?js)$`)
-	fastapiVarRe   = regexp.MustCompile(`(?m)^\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?::[^=]+)?=\s*FastAPI\s*\(`)
-	flaskVarRe     = regexp.MustCompile(`(?m)^\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?::[^=]+)?=\s*Flask\s*\(`)
+	fastapiVarRe   = regexp.MustCompile(`(?m)^([A-Za-z_][A-Za-z0-9_]*)[ \t]*(?::[^=\n]+)?=\s*(?:fastapi\.)?FastAPI\s*\(`)
+	flaskVarRe     = regexp.MustCompile(`(?m)^([A-Za-z_][A-Za-z0-9_]*)[ \t]*(?::[^=\n]+)?=\s*(?:flask\.)?Flask\s*\(`)
 	pyMainGuardRe  = regexp.MustCompile(`(?m)^\s*if\s+__name__\s*==\s*["']__main__["']\s*:`)
 )
 
@@ -28,16 +28,18 @@ func isNodeFramework(fw string) bool {
 	return slices.Contains([]string{"express", "nestjs", "nextjs", "fastify", "node"}, fw)
 }
 
+func scriptPath(s string) bool {
+	return local(s) && s != "." && !strings.HasPrefix(s, "-") && !strings.Contains(s, "${PORT}") && !strings.ContainsAny(s, "\r\n")
+}
+
+func pythonModule(file string) string {
+	return strings.TrimSuffix(strings.ReplaceAll(file, "/", "."), ".py")
+}
+
 // ValidPolyglotStartFile checks that an entrypoint is either a local relative file path
 // or a clean Python module:attr target (e.g. main:app or app.main:app).
 func ValidPolyglotStartFile(s string) bool {
-	if s == "" {
-		return false
-	}
-	if local(s) {
-		return true
-	}
-	return asgiTargetRe.MatchString(s)
+	return scriptPath(s) || asgiTargetRe.MatchString(s)
 }
 
 // ValidatePolyglotStart strictly enforces the allowed structured command shapes for
@@ -45,7 +47,7 @@ func ValidPolyglotStartFile(s string) bool {
 func ValidatePolyglotStart(tool, framework, startFile string, startArgs []string) error {
 	switch tool {
 	case "python":
-		if !ValidPolyglotStartFile(startFile) {
+		if !isPythonFramework(framework) || !ValidPolyglotStartFile(startFile) {
 			return errors.New("ENTRY Python 启动入口无效")
 		}
 		if len(startArgs) == 0 {
@@ -60,19 +62,20 @@ func ValidatePolyglotStart(tool, framework, startFile string, startArgs []string
 				return nil
 			}
 		case 4:
-			if startArgs[0] == startFile && local(startFile) &&
+			if framework == "django" && startArgs[0] == startFile && local(startFile) &&
 				startArgs[1] == "runserver" && startArgs[2] == "127.0.0.1:${PORT}" && startArgs[3] == "--noreload" {
 				return nil
 			}
 		case 7:
-			if startArgs[0] == "-m" && startArgs[1] == "uvicorn" &&
+			if framework == "fastapi" && startArgs[0] == "-m" && startArgs[1] == "uvicorn" &&
 				startArgs[2] == startFile && asgiTargetRe.MatchString(startFile) &&
 				startArgs[3] == "--host" && startArgs[4] == "127.0.0.1" &&
 				startArgs[5] == "--port" && startArgs[6] == "${PORT}" {
 				return nil
 			}
 		case 10:
-			if startArgs[0] == "-m" && startArgs[1] == "flask" &&
+			mod, _, _ := strings.Cut(startArgs[3], ":")
+			if framework == "flask" && mod == pythonModule(startFile) && startArgs[0] == "-m" && startArgs[1] == "flask" &&
 				startArgs[2] == "--app" && flaskAppRe.MatchString(startArgs[3]) &&
 				startArgs[4] == "run" &&
 				startArgs[5] == "--host" && startArgs[6] == "127.0.0.1" &&
@@ -84,8 +87,8 @@ func ValidatePolyglotStart(tool, framework, startFile string, startArgs []string
 		return errors.New("ENTRY Python 启动参数不受支持或存在安全风险")
 
 	case "node":
-		if !local(startFile) {
-			return errors.New("ENTRY Node.js 启动入口必须是相对路径")
+		if !isNodeFramework(framework) || !scriptPath(startFile) {
+			return errors.New("ENTRY Node.js 启动入口必须是相对路径且与框架匹配")
 		}
 		if len(startArgs) == 0 {
 			return nil
@@ -96,7 +99,7 @@ func ValidatePolyglotStart(tool, framework, startFile string, startArgs []string
 				return nil
 			}
 		case 6:
-			if startArgs[0] == startFile &&
+			if framework == "nextjs" && startArgs[0] == startFile &&
 				startArgs[1] == "start" &&
 				startArgs[2] == "-H" && startArgs[3] == "127.0.0.1" &&
 				startArgs[4] == "-p" && startArgs[5] == "${PORT}" {
@@ -116,8 +119,9 @@ func stripHashComments(s string) string {
 		if idx := strings.IndexByte(line, '#'); idx >= 0 {
 			line = line[:idx]
 		}
-		if trimmed := strings.TrimSpace(line); trimmed != "" {
-			b.WriteString(trimmed)
+		// Indentation distinguishes an importable global from a factory local.
+		if strings.TrimSpace(line) != "" {
+			b.WriteString(strings.TrimRight(line, " \t\r"))
 			b.WriteByte('\n')
 		}
 	}
@@ -134,25 +138,44 @@ func hasPyImport(codeClean, mod string) bool {
 	return re.MatchString(codeClean)
 }
 
-type nodePackage struct {
-	Name            string            `json:"name"`
-	Main            string            `json:"main"`
-	Type            string            `json:"type"`
-	Scripts         map[string]string `json:"scripts"`
-	Dependencies    map[string]string `json:"dependencies"`
-	DevDependencies map[string]string `json:"devDependencies"`
+// NodePackage is the package.json subset shared by detection and staging.
+type NodePackage struct {
+	Name                 string            `json:"name"`
+	Main                 string            `json:"main"`
+	Type                 string            `json:"type"`
+	Scripts              map[string]string `json:"scripts"`
+	Dependencies         map[string]string `json:"dependencies"`
+	DevDependencies      map[string]string `json:"devDependencies"`
+	OptionalDependencies map[string]string `json:"optionalDependencies"`
+	PeerDependencies     map[string]string `json:"peerDependencies"`
+	Workspaces           json.RawMessage   `json:"workspaces"`
 }
 
-func readNodePackage(r *os.Root, dir string) (nodePackage, bool) {
-	var pkg nodePackage
+// HasDependencies also covers workspaces resolved by the package manager
+// when the root package has no direct dependencies.
+func (pkg NodePackage) HasDependencies() bool {
+	if len(pkg.Dependencies)+len(pkg.DevDependencies)+len(pkg.OptionalDependencies)+len(pkg.PeerDependencies) > 0 {
+		return true
+	}
+	var paths []string
+	if json.Unmarshal(pkg.Workspaces, &paths) == nil {
+		return len(paths) > 0
+	}
+	var ws struct{ Packages []string }
+	return json.Unmarshal(pkg.Workspaces, &ws) == nil && len(ws.Packages) > 0
+}
+
+func readNodePackage(r *os.Root, dir string) (NodePackage, bool) {
+	var pkg NodePackage
 	raw := readSmall(r, path.Join(dir, "package.json"))
 	if raw == "" || json.Unmarshal([]byte(raw), &pkg) != nil {
 		return pkg, false
 	}
+	pkg.Main = strings.TrimPrefix(strings.TrimSpace(pkg.Main), "./")
 	return pkg, true
 }
 
-func hasAnyDep(pkg nodePackage, names ...string) bool {
+func hasAnyDep(pkg NodePackage, names ...string) bool {
 	for _, n := range names {
 		if pkg.Dependencies[n] != "" || pkg.DevDependencies[n] != "" {
 			return true
@@ -162,7 +185,7 @@ func hasAnyDep(pkg nodePackage, names ...string) bool {
 }
 
 var pythonEntryCandidates = []string{
-	"main.py", "app.py", "server.py", "manage.py",
+	"manage.py", "main.py", "app.py", "server.py",
 	"app/main.py", "app/app.py", "src/main.py", "src/app.py", "src/server.py",
 	"wsgi.py", "asgi.py",
 }
@@ -190,11 +213,12 @@ func isPythonBackend(r *os.Root, dir string) bool {
 	if has(r, path.Join(dir, "requirements.txt")) || has(r, path.Join(dir, "pyproject.toml")) || has(r, path.Join(dir, "Pipfile")) {
 		return true
 	}
-	// Allow standalone Python HTTP server projects without requirements.txt when no package.json exists.
+	// A frontend package.json can share the root with a Python HTTP backend.
 	if !has(r, path.Join(dir, "package.json")) {
 		return true
 	}
-	return false
+	code := stripHashComments(readSmall(r, path.Join(dir, entry)))
+	return hasPyImport(code, "http.server") || hasPyImport(code, "flask") || hasPyImport(code, "fastapi") || hasPyImport(code, "django")
 }
 
 var nodeEntryCandidates = []string{
@@ -203,6 +227,31 @@ var nodeEntryCandidates = []string{
 	"index.js", "index.mjs", "index.cjs",
 	"src/server.js", "src/index.js", "src/app.js",
 	"dist/main.js", "dist/server.js", "dist/index.js",
+}
+
+// Use an explicit root entry even when the file has a nonstandard name.
+func moduleTool(r *os.Root, dir, module string) string {
+	if module == "" || !local(module) || !has(r, path.Join(dir, module)) {
+		return ""
+	}
+	switch strings.ToLower(path.Ext(module)) {
+	case ".py":
+		return "python"
+	case ".js", ".mjs", ".cjs":
+		if has(r, path.Join(dir, "package.json")) {
+			return "node"
+		}
+	}
+	return ""
+}
+
+func nodeStartFile(command string) string {
+	if m := nodeStartCmdRe.FindStringSubmatch(strings.TrimSpace(command)); m != nil {
+		if name := strings.TrimPrefix(m[1], "./"); local(name) {
+			return name
+		}
+	}
+	return ""
 }
 
 func isNodeBackend(r *os.Root, dir string) bool {
@@ -217,13 +266,17 @@ func isNodeBackend(r *os.Root, dir string) bool {
 	if hasAnyDep(pkg, "express", "@nestjs/core", "fastify", "koa", "hono", "next", "nuxt", "@hapi/hapi", "hapi", "socket.io") {
 		return true
 	}
+	// A concrete Node server can build its own client assets with Vite.
+	if start := nodeStartFile(pkg.Scripts["start"]); start != "" && has(r, path.Join(dir, start)) {
+		return true
+	}
 	// Pure static frontend build projects must NOT be mistaken for Node.js backends.
 	isStaticFrontend := hasAnyDep(pkg, "vite", "react-scripts", "@vue/cli-service", "@angular/cli", "parcel", "astro") ||
 		has(r, path.Join(dir, "index.html")) && (pkg.Scripts["build"] != "" || pkg.Scripts["build:prod"] != "")
 	if isStaticFrontend {
 		return false
 	}
-	if start := strings.TrimSpace(pkg.Scripts["start"]); nodeStartCmdRe.MatchString(start) {
+	if nodeStartFile(pkg.Scripts["start"]) != "" {
 		return true
 	}
 	if pkg.Main != "" && local(pkg.Main) && has(r, path.Join(dir, pkg.Main)) {
@@ -232,7 +285,7 @@ func isNodeBackend(r *os.Root, dir string) bool {
 			return true
 		}
 	}
-	for _, cand := range []string{"server.js", "server.mjs", "server.cjs", "app.js", "index.js"} {
+	for _, cand := range nodeEntryCandidates {
 		if has(r, path.Join(dir, cand)) {
 			return true
 		}
@@ -295,13 +348,13 @@ func detectPython(root string, r *os.Root, p *Project, o Choices, drivers *drive
 	a.Framework = fw
 
 	// Build safe, structured start arguments (never shell-interpolated).
-	modName := strings.TrimSuffix(strings.ReplaceAll(entry, "/", "."), ".py")
+	modName := pythonModule(entry)
 	switch fw {
 	case "django":
 		a.StartFile = entry
 		a.StartArgs = []string{entry, "runserver", "127.0.0.1:${PORT}", "--noreload"}
 	case "fastapi":
-		if m := fastapiVarRe.FindStringSubmatch(entryClean); m != nil && !pyMainGuardRe.MatchString(entryClean) {
+		if m := fastapiVarRe.FindStringSubmatch(entryClean); m != nil {
 			target := modName + ":" + m[1]
 			a.StartFile = target
 			a.StartArgs = []string{"-m", "uvicorn", target, "--host", "127.0.0.1", "--port", "${PORT}"}
@@ -314,7 +367,7 @@ func detectPython(root string, r *os.Root, p *Project, o Choices, drivers *drive
 			a.StartArgs = []string{"-m", "uvicorn", target, "--host", "127.0.0.1", "--port", "${PORT}"}
 		}
 	case "flask":
-		if pyMainGuardRe.MatchString(entryClean) {
+		if pyMainGuardRe.MatchString(entryClean) && !flaskVarRe.MatchString(entryClean) {
 			a.StartFile = entry
 			a.StartArgs = []string{entry}
 		} else {
@@ -330,6 +383,17 @@ func detectPython(root string, r *os.Root, p *Project, o Choices, drivers *drive
 		a.StartArgs = []string{entry}
 	}
 
+	if err := ValidatePolyglotStart(a.Tool, fw, a.StartFile, a.StartArgs); err != nil {
+		p.fail("ENTRY", entry, "请核对 Python 启动文件和模块名，导入路径各段需符合 Python 模块命名规则")
+		return hints
+	}
+
+	if strings.TrimSpace(reqClean) == "" && (fw != "python" || strings.TrimSpace(pyprojectClean) != "" || has(r, path.Join(a.Backend, "Pipfile"))) {
+		p.warn("PYTHON_DEPS", a.Backend, "只会按 requirements.txt 安装依赖。请先导出所需依赖，否则接收方需自行安装。")
+	} else if fw == "fastapi" && len(a.StartArgs) > 1 && !hasPyPackage(reqClean, "", "uvicorn") && !strings.Contains(strings.ToLower(reqClean), "fastapi[standard]") {
+		p.warn("PYTHON_UVICORN", a.Backend, "启动需要 Uvicorn，请确认 requirements.txt 包含 uvicorn 或提供它的依赖。")
+	}
+
 	// Database & cache hints from comment-stripped requirements / pyproject / entrypoint.
 	addDB := func(kind string) {
 		if !slices.Contains(drivers.kinds, kind) {
@@ -339,7 +403,7 @@ func detectPython(root string, r *os.Root, p *Project, o Choices, drivers *drive
 	if hasPyPackage(reqClean, pyprojectClean, "pymysql") || hasPyPackage(reqClean, pyprojectClean, "mysqlclient") || hasPyPackage(reqClean, pyprojectClean, "mysql-connector-python") || hasPyPackage(reqClean, pyprojectClean, "aiomysql") || hasPyImport(entryClean, "pymysql") || hasPyImport(entryClean, "MySQLdb") {
 		addDB("mysql")
 	}
-	if hasPyPackage(reqClean, pyprojectClean, "psycopg") || hasPyPackage(reqClean, pyprojectClean, "psycopg2") || hasPyPackage(reqClean, pyprojectClean, "psycopg2-binary") || hasPyPackage(reqClean, pyprojectClean, "asyncpg") || hasPyImport(entryClean, "psycopg") || hasPyImport(entryClean, "psycopg2") || hasPyImport(entryClean, "asyncpg") {
+	if hasPyPackage(reqClean, pyprojectClean, "psycopg") || hasPyPackage(reqClean, pyprojectClean, "psycopg2") || hasPyPackage(reqClean, pyprojectClean, "psycopg2-binary") || hasPyPackage(reqClean, pyprojectClean, "asyncpg") || hasPyImport(entryClean, "psycopg") || hasPyImport(entryClean, "psycopg2") || hasPyImport(entryClean, "asyncpg") || hasPyPackage(reqClean, pyprojectClean, "pg8000") || hasPyImport(entryClean, "pg8000") {
 		addDB("postgresql")
 	}
 	if hasPyImport(entryClean, "sqlite3") || hasPyImport(entryClean, "aiosqlite") || hasPyPackage(reqClean, pyprojectClean, "aiosqlite") || strings.Contains(lower, "sqlite:///") {
@@ -367,21 +431,21 @@ func detectNode(root string, r *os.Root, p *Project, o Choices, drivers *driverH
 	}
 
 	// Detect package manager if dependencies or build script exist.
-	hasDeps := len(pkg.Dependencies) > 0 || len(pkg.DevDependencies) > 0
+	hasDeps := pkg.HasDependencies()
 	var managers []string
-	for _, entry := range [][2]string{{"package-lock.json", "npm"}, {"pnpm-lock.yaml", "pnpm"}, {"yarn.lock", "yarn"}} {
-		if has(r, path.Join(a.Backend, entry[0])) {
+	for _, entry := range [][2]string{{"npm-shrinkwrap.json", "npm"}, {"package-lock.json", "npm"}, {"pnpm-lock.yaml", "pnpm"}, {"yarn.lock", "yarn"}} {
+		if has(r, path.Join(a.Backend, entry[0])) && !slices.Contains(managers, entry[1]) {
 			managers = append(managers, entry[1])
 		}
 	}
 	if len(managers) == 1 {
 		a.NodeManager = managers[0]
 	} else if len(managers) > 1 {
-		p.fail("LOCK", a.Backend, "Node.js 后端目录存在多个锁文件，请只保留一个（package-lock.json、pnpm-lock.yaml 或 yarn.lock）")
+		p.fail("LOCK", a.Backend, "Node.js 后端同时使用多个包管理器的锁文件，请只保留 npm、pnpm 或 Yarn 中的一种")
 		return ""
 	} else if hasDeps {
 		a.NodeManager = "npm"
-		p.warn("NODE_LOCK", a.Backend, "未找到 package-lock.json，构建将使用 npm install（建议生成锁文件确保离线可复现）")
+		p.warn("NODE_LOCK", a.Backend, "未找到 npm 锁文件，构建将使用 npm install（建议生成锁文件确保离线可复现）")
 	}
 
 	// Determine framework.
@@ -409,6 +473,9 @@ func detectNode(root string, r *os.Root, p *Project, o Choices, drivers *driverH
 	// Build script detection (e.g. TypeScript / NestJS / Next.js).
 	if pkg.Scripts["build"] != "" {
 		a.NodeBuild = "build"
+		if a.NodeManager == "" {
+			a.NodeManager = "npm"
+		}
 	}
 
 	// Resolve entrypoint cleanly without shell interpolation.
@@ -419,12 +486,19 @@ func detectNode(root string, r *os.Root, p *Project, o Choices, drivers *driverH
 			return ""
 		}
 	} else if fw == "nextjs" {
+		if a.NodeBuild == "" {
+			p.fail("NEXT_BUILD", a.Backend, "Next.js 的生产启动需要 scripts.build。请添加 next build 构建脚本后重试。")
+			return ""
+		}
 		entry = "node_modules/next/dist/bin/next"
-	} else if m := nodeStartCmdRe.FindStringSubmatch(strings.TrimSpace(pkg.Scripts["start"])); m != nil && local(m[1]) {
-		entry = m[1]
+	} else if start := nodeStartFile(pkg.Scripts["start"]); start != "" {
+		entry = start
+		if len(strings.Fields(pkg.Scripts["start"])) > 2 {
+			p.warn("NODE_FLAGS", entry, "将直接启动入口脚本，scripts.start 中的 Node.js 选项不会随包传递，请核对运行要求。")
+		}
 	} else if fw == "nestjs" && a.NodeBuild != "" {
 		entry = "dist/main.js"
-	} else if pkg.Main != "" && local(pkg.Main) {
+	} else if pkg.Main != "" && local(pkg.Main) && (a.NodeBuild != "" || has(r, path.Join(a.Backend, pkg.Main))) {
 		entry = pkg.Main
 	} else {
 		for _, cand := range nodeEntryCandidates {
@@ -448,6 +522,11 @@ func detectNode(root string, r *os.Root, p *Project, o Choices, drivers *driverH
 		a.StartArgs = []string{entry, "start", "-H", "127.0.0.1", "-p", "${PORT}"}
 	} else {
 		a.StartArgs = []string{entry}
+	}
+
+	if err := ValidatePolyglotStart(a.Tool, fw, a.StartFile, a.StartArgs); err != nil {
+		p.fail("ENTRY", entry, "请核对 Node.js 启动文件名和框架")
+		return ""
 	}
 
 	// Gather hints from package.json and entry file (if present).

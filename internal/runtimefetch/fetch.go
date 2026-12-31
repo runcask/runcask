@@ -204,6 +204,50 @@ func backupExisting(target string) (string, error) {
 	return "", errors.New("无法生成异常文件备份名")
 }
 
+// Keep the original in place until the replacement has been completely
+// verified. If the final rename fails, put the previous installation back.
+func publishPrepared(ctx context.Context, staged, target string, replace bool, opts Options) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	var backup string
+	if replace {
+		if !opts.BackupCorrupt {
+			return errors.New("未获准备份并替换已有运行库")
+		}
+		var err error
+		backup, err = backupExisting(target)
+		if err != nil {
+			return fmt.Errorf("备份异常运行库失败：%w", err)
+		}
+	} else if _, err := os.Lstat(target); !os.IsNotExist(err) {
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("运行库目录已发生变化，请重新检查 %s", target)
+	}
+	err := ctx.Err()
+	if err == nil {
+		err = disk.Rename(staged, target)
+	}
+	if err != nil {
+		if backup != "" {
+			if _, statErr := os.Lstat(target); !os.IsNotExist(statErr) {
+				return fmt.Errorf("安装失败，目标已变化，原运行库保留在 %s：%w", backup, err)
+			}
+			if rollback := disk.Rename(backup, target); rollback != nil {
+				return fmt.Errorf("安装和还原失败，原运行库保留在 %s：%w", backup, errors.Join(err, rollback))
+			}
+		}
+		return err
+	}
+	if backup != "" {
+		opts.log("已备份异常运行库到 " + backup)
+	}
+	opts.log("已就绪 " + target)
+	return nil
+}
+
 type progressTracker struct {
 	name      string
 	total     int64
@@ -384,18 +428,7 @@ func ensureArchiveFile(ctx context.Context, dir string, spec artifactSpec, opts 
 	if err != nil {
 		return err
 	}
-	if hadCorrupt {
-		bak, err := backupExisting(target)
-		if err != nil {
-			return fmt.Errorf("备份异常文件失败：%w", err)
-		}
-		opts.log("已备份异常文件到 " + bak)
-	}
-	if err := disk.Rename(staged, target); err != nil {
-		return err
-	}
-	opts.log("已就绪 " + target)
-	return nil
+	return publishPrepared(ctx, staged, target, hadCorrupt, opts)
 }
 
 func extractZipSafe(ctx context.Context, archivePath, destDir, stripPrefix string, skip func(string) bool) ([]manifestEntry, error) {
@@ -525,6 +558,9 @@ func writeDirVerification(dir, wantSHA string, entries []manifestEntry) error {
 }
 
 func verifyUnpackedDir(ctx context.Context, dir, wantSHA string, requiredFiles []string, requireManifest bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	st, err := os.Lstat(dir)
 	if os.IsNotExist(err) {
 		return ErrNotInstalled
@@ -586,7 +622,7 @@ func verifyUnpackedDir(ctx context.Context, dir, wantSHA string, requiredFiles [
 			return err
 		}
 		rel, err := filepath.Localize(entry.Path)
-		if err != nil || !filepath.IsLocal(rel) || len(entry.SHA256) != 64 || entry.Bytes < 0 {
+		if err != nil || !filepath.IsLocal(rel) || covered[entry.Path] || len(entry.SHA256) != 64 || entry.Bytes < 0 {
 			return fmt.Errorf("运行库清单含非法条目：%s", entry.Path)
 		}
 		full := filepath.Join(dir, rel)
@@ -652,25 +688,37 @@ func VerifyUnpackedForOS(ctx context.Context, item, portableDir, goos string) er
 			return verifyUnpackedDir(ctx, filepath.Join(portableDir, "pg17"), pgWinTxzSHA,
 				[]string{"bin/postgres.exe", "bin/initdb.exe", "bin/pg_ctl.exe"}, true)
 		}
+		if goos == "darwin" {
+			return verifyMacPostgres(ctx, filepath.Join(portableDir, "pg17"))
+		}
 		return verifyUnpackedDir(ctx, filepath.Join(portableDir, "pg17"), "",
 			[]string{"bin/postgres", "bin/initdb", "bin/pg_ctl"}, false)
-	case "gradle":
-		req := "bin/gradle"
-		if goos == "windows" {
-			req = "bin/gradle.bat"
+	case "gradle", "gradle9":
+		spec := gradle8Spec
+		if item == "gradle9" {
+			spec = gradle9Spec
 		}
-		return verifyUnpackedDir(ctx, filepath.Join(portableDir, gradle8Spec.Name), gradle8Spec.SHA256,
-			[]string{req}, goos == "windows")
-	case "gradle9":
-		req := "bin/gradle"
-		if goos == "windows" {
-			req = "bin/gradle.bat"
-		}
-		return verifyUnpackedDir(ctx, filepath.Join(portableDir, gradle9Spec.Name), gradle9Spec.SHA256,
-			[]string{req}, goos == "windows")
+		return verifyGradle(ctx, filepath.Join(portableDir, spec.Name), spec, goos)
 	default:
 		return fmt.Errorf("不支持的解压运行库组件 %s", item)
 	}
+}
+
+func verifyGradle(ctx context.Context, dir string, spec artifactSpec, goos string) error {
+	bin := "bin/gradle"
+	if goos == "windows" {
+		bin += ".bat"
+	}
+	launcher := "lib/gradle-launcher-" + strings.TrimPrefix(spec.Name, "gradle-") + ".jar"
+	if err := verifyUnpackedDir(ctx, dir, spec.SHA256, []string{bin, launcher}, goos == "windows"); err != nil {
+		return err
+	}
+	if goos != "windows" {
+		if st, err := os.Lstat(filepath.Join(dir, bin)); err != nil || st.Mode()&0111 == 0 {
+			return errors.New("Gradle 启动脚本没有执行权限")
+		}
+	}
+	return nil
 }
 
 func ensureGradle(ctx context.Context, portableDir string, spec artifactSpec, opts Options) error {
@@ -678,12 +726,8 @@ func ensureGradle(ctx context.Context, portableDir string, spec artifactSpec, op
 		return err
 	}
 	targetDir := filepath.Join(portableDir, spec.Name)
-	checkBin := "bin/gradle"
-	if runtime.GOOS == "windows" {
-		checkBin = "bin/gradle.bat"
-	}
 	hadCorrupt := false
-	if err := verifyUnpackedDir(ctx, targetDir, spec.SHA256, []string{checkBin}, runtime.GOOS == "windows"); err == nil {
+	if err := verifyGradle(ctx, targetDir, spec, runtime.GOOS); err == nil {
 		opts.log("已就绪 " + targetDir)
 		return nil
 	} else if !errors.Is(err, ErrNotInstalled) {
@@ -713,24 +757,13 @@ func ensureGradle(ctx context.Context, portableDir string, spec artifactSpec, op
 	if err != nil {
 		return err
 	}
-	if st, err := os.Stat(filepath.Join(extracted, filepath.FromSlash(checkBin))); err != nil || !st.Mode().IsRegular() || st.Size() == 0 {
-		return fmt.Errorf("解压后的 %s 缺少启动脚本", spec.Name)
-	}
 	if err := writeDirVerification(extracted, spec.SHA256, entries); err != nil {
 		return err
 	}
-	if hadCorrupt {
-		bak, err := backupExisting(targetDir)
-		if err != nil {
-			return err
-		}
-		opts.log("已备份异常目录到 " + bak)
+	if err := verifyGradle(ctx, extracted, spec, runtime.GOOS); err != nil {
+		return fmt.Errorf("解压后的 %s 不完整：%w", spec.Name, err)
 	}
-	if err := disk.Rename(extracted, targetDir); err != nil {
-		return err
-	}
-	opts.log("已就绪 " + targetDir)
-	return nil
+	return publishPrepared(ctx, extracted, targetDir, hadCorrupt, opts)
 }
 
 func ensurePostgreSQL(ctx context.Context, portableDir string, opts Options) error {
@@ -764,56 +797,21 @@ func ensurePostgreSQL(ctx context.Context, portableDir string, opts Options) err
 		if err != nil {
 			return err
 		}
-		z, err := zip.OpenReader(jarPath)
-		if err != nil {
-			return err
-		}
 		stagedTxz := filepath.Join(stage, "pg17-windows.txz")
-		extracted := false
-		for _, f := range z.File {
-			if strings.HasSuffix(strings.ToLower(f.Name), ".txz") && f.Mode().IsRegular() {
-				rc, err := f.Open()
-				if err != nil {
-					z.Close()
-					return err
-				}
-				out, err := os.OpenFile(stagedTxz, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
-				if err != nil {
-					rc.Close()
-					z.Close()
-					return err
-				}
-				_, err = stream.Copy(ctx, out, rc)
-				rc.Close()
-				err = errors.Join(err, out.Sync(), out.Close())
-				if err != nil {
-					z.Close()
-					return err
-				}
-				extracted = true
-				break
-			}
-		}
-		z.Close()
-		if !extracted {
-			return errors.New("PostgreSQL 归档中未找到 .txz 文件")
+		if err := extractPostgresPayload(ctx, jarPath, stagedTxz); err != nil {
+			return err
 		}
 		if got, err := sha256File(ctx, stagedTxz); err != nil || got != pgWinTxzSHA {
 			return errors.New("pg17-windows.txz 校验失败，未写入目标目录")
 		}
-		if hadCorruptTxz {
-			bak, err := backupExisting(txzPath)
-			if err != nil {
-				return err
-			}
-			opts.log("已备份异常文件到 " + bak)
-		}
-		if err := disk.Rename(stagedTxz, txzPath); err != nil {
+		if err := publishPrepared(ctx, stagedTxz, txzPath, hadCorruptTxz, opts); err != nil {
 			return err
 		}
-		opts.log("已就绪 " + txzPath)
 	}
 
+	if runtime.GOOS == "darwin" {
+		return ensureMacPostgres(ctx, portableDir, opts)
+	}
 	// On Windows, also unpack pg17-windows.txz into portable/pg17 for local preview & trial SQL!
 	if runtime.GOOS == "windows" {
 		pgDir := filepath.Join(portableDir, "pg17")
@@ -848,17 +846,7 @@ func ensurePostgreSQL(ctx context.Context, portableDir string, opts Options) err
 		if err := writeDirVerification(stage, pgWinTxzSHA, entries); err != nil {
 			return err
 		}
-		if hadCorruptPG {
-			bak, err := backupExisting(pgDir)
-			if err != nil {
-				return err
-			}
-			opts.log("已备份异常目录到 " + bak)
-		}
-		if err := disk.Rename(stage, pgDir); err != nil {
-			return err
-		}
-		opts.log("已就绪 " + pgDir)
+		return publishPrepared(ctx, stage, pgDir, hadCorruptPG, opts)
 	}
 	return nil
 }
@@ -899,14 +887,7 @@ func EnsureWinMySQLPreview(ctx context.Context, depsDir, portableDir string, opt
 	if err := writeDirVerification(stage, spec.SHA256, entries); err != nil {
 		return err
 	}
-	if hadCorrupt {
-		bak, err := backupExisting(target)
-		if err != nil {
-			return err
-		}
-		opts.log("已备份异常目录到 " + bak)
-	}
-	return disk.Rename(stage, target)
+	return publishPrepared(ctx, stage, target, hadCorrupt, opts)
 }
 
 // EnsureWinCachePreview unpacks the verified Windows dotnet.zip and Garnet archive into
@@ -953,15 +934,7 @@ func EnsureWinCachePreview(ctx context.Context, depsDir, portableDir string, opt
 			os.RemoveAll(stage)
 			return err
 		}
-		if hadCorrupt {
-			bak, berr := backupExisting(target)
-			if berr != nil {
-				os.RemoveAll(stage)
-				return berr
-			}
-			opts.log("已备份异常目录到 " + bak)
-		}
-		if err := disk.Rename(stage, target); err != nil {
+		if err := publishPrepared(ctx, stage, target, hadCorrupt, opts); err != nil {
 			os.RemoveAll(stage)
 			return err
 		}

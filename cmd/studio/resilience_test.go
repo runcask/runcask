@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"os"
 	"path/filepath"
 	"runcask/internal/detect"
+	"runcask/internal/jvm"
 	"runcask/internal/release"
 	"testing"
 )
@@ -151,5 +153,53 @@ func TestAuditFailurePreservesActiveBuild(t *testing.T) {
 	e := s.produce(context.Background(), "build", "offline")
 	if e == nil || s.v.Risk == nil || s.v.Risk.Blocked != 1 || s.cfg.Bundle != prev {
 		t.Fatalf("unexpected risk or build %v", e)
+	}
+}
+
+func TestMacExportIndependentOfWindowsAndSource(t *testing.T) {
+	if jvm.FindPython() == "" {
+		t.Skip("requires Python 3")
+	}
+	s := library(t)
+	if e := os.Mkdir(filepath.Join(s.base, "bin"), 0700); e != nil {
+		t.Fatal(e)
+	}
+	var hdr [32]byte
+	binary.LittleEndian.PutUint32(hdr[:], 0xfeedfacf)
+	binary.LittleEndian.PutUint32(hdr[4:], 0x0100000c)
+	binary.LittleEndian.PutUint32(hdr[12:], 2)
+	if e := os.WriteFile(filepath.Join(s.base, "bin", "studio-darwin-arm64"), hdr[:], 0700); e != nil {
+		t.Fatal(e)
+	}
+	src := t.TempDir()
+	file := filepath.Join(src, "server.py")
+	if e := os.WriteFile(file, []byte("print('hello')\n"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	if e := s.dispatch(request{Action: "add", Source: src, Title: "Mac Demo", Version: "1.0", Choices: detect.Choices{DB: "none"}}); e != nil {
+		t.Fatal(e)
+	}
+	if e := s.produce(t.Context(), "build", "offline"); e != nil {
+		t.Fatal(e)
+	}
+	for _, sourcePresent := range []bool{true, false} {
+		if !sourcePresent {
+			if e := os.Remove(file); e != nil {
+				t.Fatal(e)
+			}
+			s.inspect()
+		}
+		if e := s.produce(t.Context(), "exportMacOS", ""); e != nil {
+			t.Fatalf("Mac export requires unrelated components (source present %v): %v", sourcePresent, e)
+		}
+		if e := release.VerifyMacOSPackage(t.Context(), s.v.Last); e != nil {
+			t.Fatal(e)
+		}
+		if e := s.produce(t.Context(), "export", ""); e == nil {
+			t.Fatal("missing Windows resources not detected")
+		}
+	}
+	if got := len(s.v.Book.current().Exports); got != 2 {
+		t.Fatalf("expected two Mac exports, got %d", got)
 	}
 }

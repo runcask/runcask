@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runcask/internal/detect"
 	"runcask/internal/jvm"
+	"runtime"
 	"strings"
 )
 
@@ -45,7 +46,7 @@ func buildPythonBundle(ctx context.Context, back, dest string, rep *Report, p de
 	if pyExe == "" {
 		return errors.New("PYTHON 未找到 Python 3 运行环境，请先安装 Python 3 并加入 PATH")
 	}
-	rep.Maven = version(ctx, pyExe, back)
+	rep.Python = o.version(ctx, pyExe, back)
 
 	appDst := filepath.Join(dest, "python-app")
 	if err := copyPolyglotTree(ctx, back, appDst, false, polyglotExcludeFrontend(p.Adapt)); err != nil {
@@ -75,29 +76,39 @@ func buildPythonBundle(ctx context.Context, back, dest string, rep *Report, p de
 	return checkPolyglotBundle(dest, p)
 }
 
+func modernYarn(dir, version string) bool {
+	if version != "" && version != "unknown" {
+		return !strings.HasPrefix(version, "1.")
+	}
+	_, err := os.Stat(filepath.Join(dir, ".yarnrc.yml"))
+	return err == nil
+}
+
 func buildNodeBundle(ctx context.Context, back, dest string, rep *Report, p detect.Project, o Options, run func(string, []string, string) error) error {
 	o.mark(4, "准备 Node.js 后端与依赖")
 	nodeExe := jvm.FindNode()
 	if nodeExe == "" {
 		return errors.New("NODE 未找到 Node.js 运行环境，请先安装 Node.js 并加入 PATH")
 	}
-	rep.Node = version(ctx, nodeExe, back)
+	rep.Node = o.version(ctx, nodeExe, back)
 
-	var pkg struct {
-		Dependencies    map[string]string `json:"dependencies"`
-		DevDependencies map[string]string `json:"devDependencies"`
-	}
-	if raw, err := os.ReadFile(filepath.Join(back, "package.json")); err == nil {
-		_ = json.Unmarshal(raw, &pkg)
+	var pkg detect.NodePackage
+	raw, err := os.ReadFile(filepath.Join(back, "package.json"))
+	if err != nil || json.Unmarshal(raw, &pkg) != nil {
+		return errors.New("NODE 无法读取暂存的 package.json，请重新扫描后构建")
 	}
 	a := p.Adapt
-	needInstall := len(pkg.Dependencies) > 0 || len(pkg.DevDependencies) > 0 || a.NodeBuild != ""
+	needInstall := pkg.HasDependencies() || a.NodeBuild != ""
+	if !needInstall && a.NodeManager == "pnpm" {
+		st, err := os.Lstat(filepath.Join(back, "pnpm-workspace.yaml"))
+		needInstall = err == nil && st.Mode().IsRegular()
+	}
 	if needInstall {
 		mgr := a.NodeManager
 		if mgr == "" {
 			mgr = "npm"
 		}
-		rep.NPM = version(ctx, mgr, back)
+		rep.NPM = o.version(ctx, mgr, back)
 		var install []string
 		switch mgr {
 		case "pnpm", "yarn":
@@ -105,16 +116,17 @@ func buildNodeBundle(ctx context.Context, back, dest string, rep *Report, p dete
 			if o.Offline {
 				install = append(install, "--offline")
 			}
-			if mgr == "yarn" {
-				if _, err := os.Stat(filepath.Join(back, ".yarnrc.yml")); err == nil {
-					install = []string{mgr, "install", "--immutable"}
-				}
+			if mgr == "pnpm" {
+				// After delivery there are no symlinks back to pnpm's virtual store.
+				install = append(install, "--config.node-linker=hoisted")
+			} else if modernYarn(back, rep.NPM) {
+				install = []string{mgr, "install", "--immutable"}
 			}
 		default:
-			if _, err := os.Stat(filepath.Join(back, "package-lock.json")); err == nil {
+			if _, err := os.Stat(npmLockPath(back)); err == nil {
 				install = o.commands("")[0]
 			} else {
-				install = []string{"npm", "install", "--no-audit", "--no-fund"}
+				install = []string{"npm", "install", "--no-audit", "--no-fund", "--include=dev"}
 				if o.Offline {
 					install = append(install, "--offline")
 				} else {
@@ -134,17 +146,128 @@ func buildNodeBundle(ctx context.Context, back, dest string, rep *Report, p dete
 			}
 		}
 		if mgr == "npm" && len(pkg.DevDependencies) > 0 && p.Engine() != "nextjs" {
-			_ = run(back, []string{"npm", "prune", "--omit=dev"}, "NODE")
+			prune := []string{"npm", "prune", "--omit=dev", "--no-fund", "--no-audit"}
+			if o.Offline {
+				prune = append(prune, "--offline")
+			}
+			if o.Official {
+				prune = append(prune, "--registry=https://registry.npmjs.org")
+			}
+			if err := run(back, prune, "NODE"); err != nil {
+				return err
+			}
 		}
 	}
 
 	o.mark(5, "检查 Node.js 启动入口并收集发布文件")
 	appDst := filepath.Join(dest, "node-app")
-	if err := copyPolyglotTree(ctx, back, appDst, true, polyglotExcludeFrontend(a)); err != nil {
+	if err := copyNodeTree(ctx, back, appDst, polyglotExcludeFrontend(a)); err != nil {
 		return err
 	}
 	rep.StartClass = a.StartFile
 	return checkPolyglotBundle(dest, p)
+}
+
+// npm gives shrinkwrap priority when both lockfiles exist.
+func npmLockPath(dir string) string {
+	p := filepath.Join(dir, "npm-shrinkwrap.json")
+	if _, err := os.Lstat(p); !os.IsNotExist(err) {
+		return p
+	}
+	return filepath.Join(dir, "package-lock.json")
+}
+
+// Workspace links are resolved only after the whole application has been filtered.
+// All files come from the delivered tree, never from the original link target.
+type workspaceLink struct{ name, target string }
+
+// Hidden install state records absolute workspace paths and cache locations.
+// These files are only consumed by package managers, not the Node runtime.
+func nodeInstallState(name string) bool {
+	switch strings.ToLower(name) {
+	case ".modules.yaml", ".package-lock.json", ".yarn-integrity", ".yarn-state.yml", ".pnpm-workspace-state-v1.json":
+		return true
+	}
+	return false
+}
+
+func nodePackageLink(rel string) bool {
+	parent := filepath.Dir(rel)
+	if strings.HasPrefix(filepath.Base(parent), "@") {
+		parent = filepath.Dir(parent)
+	}
+	return filepath.Base(parent) == "node_modules" && !strings.HasPrefix(filepath.Base(rel), ".")
+}
+
+func copyLocalNodePackages(ctx context.Context, back, app string, links []workspaceLink) error {
+	if len(links) == 0 {
+		return nil
+	}
+	var lock struct {
+		Packages map[string]struct {
+			Link     bool
+			Resolved string
+		}
+	}
+	if raw, err := os.ReadFile(npmLockPath(back)); err == nil {
+		if err = json.Unmarshal(raw, &lock); err != nil {
+			return fmt.Errorf("NODE 读取 npm 锁文件失败: %w", err)
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	// Nested workspace dependencies must be complete before their parent is
+	// copied. Resolve only the links inside each source, rejecting recursive copies.
+	children := make(map[string][]int)
+	for idx, link := range links {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if !filepath.IsLocal(link.target) || link.target == "." || strings.Contains("/"+filepath.ToSlash(link.target)+"/", "/node_modules/") || !nodePackageLink(link.name) || !filepath.IsLocal(link.name) {
+			return fmt.Errorf("NODE 本地依赖 %s 必须位于后端目录内", link.name)
+		}
+		if item, ok := lock.Packages[filepath.ToSlash(link.name)]; ok && item.Link {
+			rel, err := filepath.Localize(strings.TrimPrefix(item.Resolved, "file:"))
+			if err != nil || !filepath.IsLocal(rel) || rel != link.target {
+				return fmt.Errorf("NODE 本地依赖 %s 与 npm 锁文件不一致", link.name)
+			}
+		}
+		src := filepath.Join(app, link.target)
+		if info, e := os.Lstat(filepath.Join(src, "package.json")); e != nil || !info.Mode().IsRegular() {
+			return fmt.Errorf("NODE 本地依赖 %s 缺少可交付的 package.json，请检查工作区", link.name)
+		}
+		for d := filepath.Dir(link.name); d != "."; d = filepath.Dir(d) {
+			children[d] = append(children[d], idx)
+		}
+	}
+	visiting, done := map[int]bool{}, map[int]bool{}
+	var stage func(int, int) error
+	stage = func(idx, depth int) error {
+		if done[idx] {
+			return nil
+		}
+		link := links[idx]
+		if visiting[idx] || depth > 32 {
+			return fmt.Errorf("NODE 本地依赖 %s 存在循环引用或嵌套过深，请调整工作区依赖", link.name)
+		}
+		visiting[idx] = true
+		for _, child := range children[link.target] {
+			if err := stage(child, depth+1); err != nil {
+				return err
+			}
+		}
+		if err := copyPolyglotTree(ctx, filepath.Join(app, link.target), filepath.Join(app, link.name), true, ""); err != nil {
+			return err
+		}
+		done[idx] = true
+		return nil
+	}
+	for idx := range links {
+		if err := stage(idx, 0); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func isWithinDir(baseReal, targetReal string) bool {
@@ -191,7 +314,7 @@ func copyResolvedNodeDir(ctx context.Context, srcDir, dstDir, nmReal string, vis
 		if name == ".bin" || name == ".git" || name == ".DS_Store" || strings.HasPrefix(name, "._") {
 			continue
 		}
-		if strings.HasPrefix(name, ".env") && name != ".env.example" && name != ".env.sample" {
+		if privatePackageConfig(name) || nodeInstallState(name) {
 			continue
 		}
 		from := filepath.Join(realDir, name)
@@ -231,18 +354,25 @@ func copyResolvedNodeDir(ctx context.Context, srcDir, dstDir, nmReal string, vis
 	return nil
 }
 
-// copyPolyglotTree copies backend files into the bundle without symlinks, VCS metadata,
-// or secrets, optionally including production node_modules (materializing pnpm/yarn
-// directory and file symlinks strictly confined within node_modules).
+func copyNodeTree(ctx context.Context, back, app, excludeRel string) error {
+	var links []workspaceLink
+	if err := copyTreeWithWorkspaceLinks(ctx, back, app, true, excludeRel, &links); err != nil {
+		return err
+	}
+	return copyLocalNodePackages(ctx, back, app, links)
+}
+
+// Without an explicit workspace collection, only links contained in
+// node_modules can be materialized by the generic copy operation.
 func copyPolyglotTree(ctx context.Context, src, dst string, includeNodeModules bool, excludeRel string) error {
+	return copyTreeWithWorkspaceLinks(ctx, src, dst, includeNodeModules, excludeRel, nil)
+}
+func copyTreeWithWorkspaceLinks(ctx context.Context, src, dst string, includeNodeModules bool, excludeRel string, links *[]workspaceLink) error {
 	srcReal, err := filepath.EvalSymlinks(src)
 	if err != nil {
 		return err
 	}
 	nmReal := filepath.Join(srcReal, "node_modules")
-	if evalNM, err := filepath.EvalSymlinks(nmReal); err == nil {
-		nmReal = evalNM
-	}
 	return filepath.WalkDir(src, func(f string, d fs.DirEntry, walkErr error) error {
 		if e := ctx.Err(); e != nil {
 			return e
@@ -265,11 +395,11 @@ func copyPolyglotTree(ctx context.Context, src, dst string, includeNodeModules b
 			}
 			return nil
 		}
-		inNM := slash == "node_modules" || strings.HasPrefix(slash, "node_modules/")
+		inNM := strings.Contains("/"+slash+"/", "/node_modules/")
 
 		if d.IsDir() {
 			switch name {
-			case ".git", ".idea", ".vscode", ".venv", "venv", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".cache", ".gradle":
+			case ".git", ".idea", ".vscode", ".venv", ".yarn", ".pnpm-store", ".npm", "venv", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".cache", ".gradle":
 				return filepath.SkipDir
 			case "node_modules":
 				if !includeNodeModules {
@@ -285,16 +415,25 @@ func copyPolyglotTree(ctx context.Context, src, dst string, includeNodeModules b
 		if name == ".DS_Store" || strings.HasPrefix(name, "._") || strings.HasSuffix(name, ".pyc") || strings.HasSuffix(name, ".pyo") {
 			return nil
 		}
-		if strings.HasPrefix(name, ".env") && name != ".env.example" && name != ".env.sample" {
+		if privatePackageConfig(name) || (inNM && nodeInstallState(name)) || (!strings.HasPrefix(slash, "node_modules/") && localDatabaseFile(name)) {
 			return nil
 		}
 		if d.Type()&fs.ModeSymlink != 0 {
 			if !inNM {
 				return fmt.Errorf("不复制符号链接 %s", rel)
 			}
-			// Inside node_modules (e.g. pnpm/yarn links), only accept targets strictly inside node_modules.
 			target, err := filepath.EvalSymlinks(f)
 			if err != nil || !isWithinDir(nmReal, target) {
+				if links != nil && nodePackageLink(rel) {
+					if err != nil || !isWithinDir(srcReal, target) {
+						return fmt.Errorf("NODE 本地依赖 %s 缺失或位于后端目录外", rel)
+					}
+					local, err := filepath.Rel(srcReal, target)
+					if err != nil {
+						return err
+					}
+					*links = append(*links, workspaceLink{rel, local})
+				}
 				return nil
 			}
 			st, err := os.Stat(target)
@@ -334,7 +473,8 @@ func sanitizeBundleTree(root string) error {
 				return filepath.SkipDir
 			}
 		}
-		if d.Type()&fs.ModeSymlink != 0 || strings.HasSuffix(d.Name(), ".pyc") || strings.HasSuffix(d.Name(), ".pyo") {
+		metadata := d.Name() == "direct_url.json" && strings.HasSuffix(filepath.Base(filepath.Dir(p)), ".dist-info")
+		if metadata || privatePackageConfig(d.Name()) || d.Type()&fs.ModeSymlink != 0 || strings.HasSuffix(d.Name(), ".pyc") || strings.HasSuffix(d.Name(), ".pyo") {
 			remove = append(remove, p)
 		}
 		return nil
@@ -343,7 +483,9 @@ func sanitizeBundleTree(root string) error {
 		return err
 	}
 	for _, p := range remove {
-		_ = os.RemoveAll(p)
+		if err := os.RemoveAll(p); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -387,10 +529,31 @@ func checkPolyglotBundle(bundle string, p detect.Project) error {
 		}
 	}
 
-	// Reject private keys or keystores anywhere inside the packaged app tree.
-	return filepath.WalkDir(appDir, func(path string, d fs.DirEntry, walkErr error) error {
+	// next start needs the production artifacts, not just an installed CLI.
+	// Custom distDir paths can be nested, so inspect them during the same walk.
+	checkNext := p.IsNode() && a.Framework == "nextjs" && a.StartFile == "node_modules/next/dist/bin/next"
+	hasNextBuild := false
+	err = filepath.WalkDir(appDir, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil || d.IsDir() {
 			return walkErr
+		}
+		rel, err := filepath.Rel(appDir, path)
+		if err != nil {
+			return err
+		}
+		dependency := strings.Contains("/"+filepath.ToSlash(rel), "/node_modules/")
+		if checkNext && !dependency && d.Name() == "BUILD_ID" && d.Type().IsRegular() {
+			dir := filepath.Dir(rel)
+			if fi, e := d.Info(); e == nil && fi.Size() > 0 && dir != "." {
+				// Custom outputs belong to Next only if they also carry a route manifest.
+				routes, e := os.Lstat(filepath.Join(filepath.Dir(path), "routes-manifest.json"))
+				if dir == ".next" || (e == nil && routes.Mode().IsRegular()) {
+					hasNextBuild = true
+				}
+			}
+		}
+		if privatePackageConfig(d.Name()) || (!strings.HasPrefix(filepath.ToSlash(rel), "node_modules/") && localDatabaseFile(d.Name())) {
+			return fmt.Errorf("CONFIG 旧构建含本地配置或数据库文件 %s，请重新构建", rel)
 		}
 		ext := strings.ToLower(filepath.Ext(d.Name()))
 		if ext == ".p12" || ext == ".key" || ext == ".jks" || ext == ".pfx" || ext == ".keystore" {
@@ -398,4 +561,42 @@ func checkPolyglotBundle(bundle string, p detect.Project) error {
 		}
 		return nil
 	})
+	if err == nil && checkNext && !hasNextBuild {
+		return errors.New("NEXT_BUILD 没有找到 Next.js 生产构建。请确认 scripts.build 已运行 next build 并生成 BUILD_ID。")
+	}
+	return err
+}
+
+// Extension modules can be optional or contain several prebuilt variants.
+// Record the build host, not an assertion about compatibility with a target.
+func (r *Report) noteNativeModules() {
+	p := &r.Project
+	if !p.IsPython() && !p.IsNode() {
+		return
+	}
+	var first string
+	count := 0
+	for _, f := range r.Files {
+		ext := strings.ToLower(filepath.Ext(f.Path))
+		if p.IsNode() {
+			if !strings.HasPrefix(f.Path, "node-app/") || ext != ".node" {
+				continue
+			}
+		} else if !(strings.HasPrefix(f.Path, "python-deps/") || strings.HasPrefix(f.Path, "python-app/")) || (ext != ".pyd" && ext != ".so" && ext != ".dylib") {
+			continue
+		}
+		if first == "" {
+			first = f.Path
+		}
+		count++
+	}
+	if count == 0 {
+		return
+	}
+	tool := r.Python
+	if p.IsNode() {
+		tool = "Node.js " + r.Node
+	}
+	msg := fmt.Sprintf("检测到 %d 个原生模块文件。构建环境为 %s/%s，%s。接收电脑的系统、架构或解释器版本不同时，部分模块可能无法加载。请用目标环境重新构建并试运行。", count, runtime.GOOS, runtime.GOARCH, tool)
+	p.Findings = append(p.Findings, detect.Finding{Level: "warning", Code: "NATIVE_MODULES", File: first, Message: msg})
 }

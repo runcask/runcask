@@ -16,6 +16,7 @@ import (
 	"runcask/internal/artwork"
 	"runcask/internal/audit"
 	"runcask/internal/build"
+	"runcask/internal/detect"
 	"runcask/internal/disk"
 	"runcask/internal/jvm"
 	"runcask/internal/probe"
@@ -43,9 +44,70 @@ func transfer(ctx context.Context, dst io.Writer, src string) error {
 	_, e = stream.Copy(ctx, dst, f)
 	return e
 }
+
+func checkOutputName(dest, extension string) error {
+	name := filepath.Base(dest)
+	if !strings.EqualFold(filepath.Ext(name), extension) || len(name) <= len(extension) || strings.ContainsAny(name, "\r\n\x00") || name != strings.TrimSpace(name) {
+		return fmt.Errorf("请填写以 %s 结尾的有效输出文件名", extension)
+	}
+	return nil
+}
+
+// A package writer must never walk its own growing temporary file. Compare
+// directory identities, including when a parent is a symlink or case alias.
+func checkExportLocation(dest string, roots ...string) error {
+	dir, err := filepath.Abs(filepath.Dir(dest))
+	if err != nil {
+		return err
+	}
+	for {
+		_, err = os.Stat(dir)
+		if err == nil {
+			break
+		}
+		if !os.IsNotExist(err) || filepath.Dir(dir) == dir {
+			return err
+		}
+		dir = filepath.Dir(dir)
+	}
+	dir, err = filepath.EvalSymlinks(dir)
+	if err != nil {
+		return err
+	}
+	for _, root := range roots {
+		if root == "" {
+			continue
+		}
+		info, err := os.Stat(root)
+		if err != nil {
+			return err
+		}
+		for p := dir; ; p = filepath.Dir(p) {
+			parent, err := os.Stat(p)
+			if err != nil {
+				return err
+			}
+			if os.SameFile(info, parent) {
+				return errors.New("请将导出文件放在应用构建目录和运行库目录之外")
+			}
+			if p == filepath.Dir(p) {
+				break
+			}
+		}
+	}
+	return nil
+}
 func Pack(bin, bundle, deps, dest string) error {
 	return Publish(bin, bundle, deps, dest, DefaultProduct(), "", nil)
 }
+func showRuntimeNotes(project detect.Project, progress func(int, string)) {
+	for _, note := range project.Findings {
+		if note.Code == "NATIVE_MODULES" {
+			progress(1, note.Message)
+		}
+	}
+}
+
 func Publish(bin, bundle, deps, dest string, product Product, icon string, progress func(int, string)) error {
 	return PublishMode(bin, bundle, deps, dest, product, icon, false, progress)
 }
@@ -56,6 +118,9 @@ func PublishContext(ctx context.Context, bin, bundle, deps, dest string, product
 	return PublishWithSigning(ctx, bin, bundle, deps, dest, product, icon, full, false, progress)
 }
 func PublishWithSigning(ctx context.Context, bin, bundle, deps, dest string, product Product, icon string, full, sign bool, progress func(int, string)) error {
+	if err := checkOutputName(dest, ".exe"); err != nil {
+		return err
+	}
 	var signing signer
 	if sign {
 		var err error
@@ -89,6 +154,7 @@ func PublishWithSigning(ctx context.Context, bin, bundle, deps, dest string, pro
 	if e != nil {
 		return e
 	}
+	showRuntimeNotes(project, progress)
 	if project.Adapt != nil && !project.Adapt.C2C && product.ID == "C2C" {
 		return errors.New("请添加独立项目，命令行请用 -id p- 加 16 位小写十六进制字符，避免覆盖 C2C")
 	}
@@ -107,6 +173,12 @@ func PublishWithSigning(ctx context.Context, bin, bundle, deps, dest string, pro
 	}
 	if _, e := os.Lstat(dest); !os.IsNotExist(e) {
 		return errors.New("安装包已存在，禁止覆盖")
+	}
+	if err := checkExportLocation(dest, bundle); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(dest), 0700); err != nil {
+		return err
 	}
 	budget := Measure(bin, deps, bundle, filepath.Dir(dest), project, full)
 	if sign {

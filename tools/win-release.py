@@ -10,6 +10,8 @@ import sys
 import tempfile
 import zipfile
 
+from release_examples import copy_examples
+
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 if hasattr(sys.stderr, "reconfigure"):
@@ -42,9 +44,8 @@ def create(destination, lite=False):
         root = stage / "Runcask-Windows"
         root.mkdir()
         (root / "distribution.version").write_text(version + "\n", encoding="ascii")
-        (root / "Runcask-Studio.cmd").write_text(
-            '@echo off\r\nstart "" "%~dp0bin\\studio.exe" --builder\r\n',
-            encoding="ascii",
+        (root / "Runcask-Studio.cmd").write_bytes(
+            b'@echo off\r\nstart "" "%~dp0bin\\studio.exe" --builder\r\n'
         )
         files = [
             "bin/runcask.exe",
@@ -71,15 +72,7 @@ def create(destination, lite=False):
             (root / name).parent.mkdir(exist_ok=True, parents=True)
             shutil.copy2(source, root / name)
 
-        for project in ["gradle-shop", "service-group", "python-http", "node-http"]:
-            for src in (BASE / "examples" / project).rglob("*"):
-                relative = src.relative_to(BASE)
-                if src.is_symlink() or not src.is_file() or src.suffix not in {".gradle", ".java", ".sql", ".json", ".py", ".js", ".txt"}:
-                    continue
-                if set(relative.parts).intersection({"build", ".gradle", "target", "node_modules", "__pycache__", ".venv", "venv"}):
-                    continue
-                (root / relative).parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(src, root / relative)
+        copy_examples(BASE, root)
 
         sums = {}
         for path in sorted(root.rglob("*")):

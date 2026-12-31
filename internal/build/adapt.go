@@ -11,9 +11,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runcask/internal/detect"
 	"runcask/internal/jvm"
-	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -115,7 +115,11 @@ func adaptBuild(ctx context.Context, root, tmp string, p detect.Project, o Optio
 			return rep, e
 		}
 	} else {
-		if e = copyTree(ctx, filepath.Join(root, a.Backend), back, true); e != nil {
+		entry := ""
+		if p.IsNode() && a.NodeBuild == "" || p.IsPython() {
+			entry = a.StartFile
+		}
+		if e = copyTreeForEntry(ctx, filepath.Join(root, a.Backend), back, true, entry, p.IsNode()); e != nil {
 			return rep, e
 		}
 		if a.C2C {
@@ -146,17 +150,16 @@ func adaptBuild(ctx context.Context, root, tmp string, p detect.Project, o Optio
 		if tool == "gradle" {
 			tool = jvm.Gradle(p.JVM())
 		}
-		cmd := exec.CommandContext(ctx, tool, args[1:]...)
+		cmd := exec.CommandContext(ctx, jvm.ResolveTool(tool), args[1:]...)
 		cmd.Dir = dir
 		if err := o.repository(cmd, tmp); err != nil {
 			return err
 		}
 		cmd.Env = append(os.Environ(), "npm_config_logs_dir="+filepath.Join(tmp, "npm-logs"), "npm_config_update_notifier=false")
-		if dir == front && o.Offline && a.Manager() == "yarn" {
-			cmd.Env = append(cmd.Env, "YARN_ENABLE_NETWORK=false", "COREPACK_ENABLE_NETWORK=0")
-		}
-		if dir == front && o.Offline && a.Manager() == "pnpm" {
-			cmd.Env = append(cmd.Env, "COREPACK_ENABLE_NETWORK=0")
+		o.configureNode(cmd, tool)
+		if dir == back && p.IsNode() && tool == "yarn" {
+			// Standalone Node runs directly, without a Yarn PnP loader.
+			cmd.Env = append(cmd.Env, "YARN_NODE_LINKER=node-modules")
 		}
 		if dir == back && p.IsJava() && home != "" {
 			cmd.Env = append(cmd.Env, "JAVA_HOME="+home, "PATH="+filepath.Join(home, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -164,7 +167,16 @@ func adaptBuild(ctx context.Context, root, tmp string, p detect.Project, o Optio
 		if err := runCommandLog(ctx, cmd, code, o.LogFile); err != nil {
 			return err
 		}
-		rep.Steps = append(rep.Steps, Step{strings.Join(args, " "), time.Since(started).Milliseconds()})
+		display := strings.Join(args, " ")
+		if code == "PYTHON" {
+			// pip receives absolute paths to the private workspace, which are not
+			// useful to the recipient of a portable manifest.
+			display = "python -m pip install --no-compile --target python-deps -r requirements.txt"
+			if o.Offline {
+				display += " --no-index"
+			}
+		}
+		rep.Steps = append(rep.Steps, Step{display, time.Since(started).Milliseconds()})
 		return nil
 	}
 	if hit.Web {
@@ -177,16 +189,16 @@ func adaptBuild(ctx context.Context, root, tmp string, p detect.Project, o Optio
 	} else if a.Frontend != "" {
 		if a.WebScript != "static" {
 			o.mark(2, "安装前端依赖")
-			rep.Node = version(ctx, "node", tmp)
+			rep.Node = o.version(ctx, "node", tmp)
 			manager := a.Manager()
-			rep.NPM = version(ctx, manager, tmp)
+			rep.NPM = o.version(ctx, manager, front)
 			install := o.commands("")[0]
 			if manager != "npm" {
 				install = []string{manager, "install", "--frozen-lockfile"}
 				if o.Offline {
 					install = append(install, "--offline")
 				}
-				if _, err := os.Stat(filepath.Join(front, ".yarnrc.yml")); manager == "yarn" && err == nil {
+				if manager == "yarn" && modernYarn(front, rep.NPM) {
 					install = []string{manager, "install", "--immutable"}
 				}
 			}
@@ -257,7 +269,7 @@ func adaptBuild(ctx context.Context, root, tmp string, p detect.Project, o Optio
 		var args []string
 		output := "target"
 		if a.Tool == "maven" {
-			rep.Maven = version(ctx, "mvn", back)
+			rep.Maven = o.version(ctx, "mvn", back)
 			args = []string{"mvn", "-B", "-ntp", "-DskipTests"}
 			if p.Engine() == "quarkus" {
 				args = append(args, "-Dquarkus.package.jar.type=uber-jar")

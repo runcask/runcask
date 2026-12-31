@@ -184,7 +184,7 @@ func inspectSingle(root string, o Choices) Project {
 		a.Jar = o.Jar
 	} else if o.Backend != "" {
 		a.Backend = o.Backend
-	} else if javaTool(r, ".") != "" {
+	} else if javaTool(r, ".") != "" || moduleTool(r, ".", o.Module) != "" {
 		a.Backend = "."
 	} else {
 		var javaDirs, polyDirs []string
@@ -309,6 +309,11 @@ func inspectSingle(root string, o Choices) Project {
 		p.warn("TRUST_JAR", a.Jar, "仅运行可信的自包含 HTTP JAR 或可执行 WAR，需支持指定本机端口。")
 	} else {
 		a.Tool = tool(r, a.Backend)
+		if javaTool(r, a.Backend) == "" {
+			if explicit := moduleTool(r, a.Backend, o.Module); explicit != "" {
+				a.Tool = explicit
+			}
+		}
 		if a.Tool == "" {
 			if isPythonFramework(o.Framework) {
 				a.Tool = "python"

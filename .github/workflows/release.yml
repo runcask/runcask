@@ -12,7 +12,11 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
 
 jobs:
   build-macos:
@@ -21,7 +25,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ format('refs/tags/{0}', inputs.tag || github.ref_name) }}
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version: "1.25"
@@ -46,6 +51,7 @@ jobs:
         with:
           name: release-macos
           path: dist/*
+          if-no-files-found: error
 
   build-windows:
     name: Build Windows x64 Lite Release
@@ -55,7 +61,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ format('refs/tags/{0}', inputs.tag || github.ref_name) }}
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version: "1.25"
@@ -65,14 +72,18 @@ jobs:
         shell: pwsh
         run: |
           python tools/check-runtimes.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           go vet ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           go test -count=1 ./...
 
       - name: Build Windows x64 suite & Lite ZIP
         shell: pwsh
         run: |
           .\tools\build-windows.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $ver = (& .\bin\runcask.exe version).Trim()
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           python tools/win-release.py --lite "dist/Runcask-${ver}-Windows-x64-Lite.zip"
 
@@ -80,15 +91,21 @@ jobs:
         with:
           name: release-windows
           path: dist/*
+          if-no-files-found: error
 
   publish:
     name: Publish GitHub Release
+    permissions:
+      contents: write
     needs: [build-macos, build-windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Test release checks
+        run: python3 -B tools/test_verify_release.py
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -99,10 +116,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG_NAME: ${{ inputs.tag || github.ref_name }}
         run: |
-          ls -lh artifacts/
-          CHECKSUMS="$(cat artifacts/*.sha256)"
-          NOTES_FILE="$(mktemp)"
-          cat > "$NOTES_FILE" <<EOF
+          set -euo pipefail
+          notes_dir="$(mktemp -d)"
+          trap 'rm -rf "$notes_dir"' EXIT
+          existing=false
+          if gh release view "$TAG_NAME" --json body --jq .body > "$notes_dir/original"; then
+            existing=true
+          else
+            cat > "$notes_dir/original" <<EOF
           ## Runcask ${TAG_NAME}
 
           Built and verified automatically on native **macOS** and **Windows x64** GitHub Actions runners.
@@ -111,21 +132,18 @@ jobs:
           - **Windows x64**: Unzip \`Runcask-*-Windows-x64-Lite.zip\` and run \`Runcask-Studio.cmd\` (or \`bin\studio.exe\`). Run \`.\bin\runcask.exe deps all\` or click **一键准备** in Studio to download SHA-256 verified offline runtimes.
           - **macOS (Apple Silicon + Intel)**: Unzip \`Runcask-*-Mac-Lite.zip\` and open \`Runcask.app\`. Run \`bash tools/windows-deps.sh all\` or click **一键准备** in Studio for offline runtimes.
 
-          ### Unsigned Build Notice
-          - **macOS**: Verify SHA-256, then run \`xattr -dr com.apple.quarantine ./Runcask\` if Gatekeeper blocks unsigned builds.
-          - **Windows**: Verify SHA-256, then choose *More info -> Run anyway* if SmartScreen prompts.
+          Older Mac updaters, including the 1.6.0 full edition, can reject Lite packages. Quit the old workbench and extract this version into a separate folder. Keep the old folder until you confirm your projects and data are available.
 
-          ### SHA-256 Checksums
-          \`\`\`text
-          ${CHECKSUMS}
-          \`\`\`
+          ### Build signing
+          The Mac workbench is locally signed without notarization. The Windows binaries are unsigned. Verify the SHA-256 checksum before opening either package.
           EOF
-          PRE_FLAG=""
-          if [[ "$TAG_NAME" == *-* ]]; then
-            PRE_FLAG="--prerelease"
           fi
-          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+          python3 -B tools/verify_release.py artifacts "$TAG_NAME" "$notes_dir/original" > "$notes_dir/verified"
+          if [[ "$existing" == true ]]; then
             gh release upload "$TAG_NAME" artifacts/* --clobber
+            gh release edit "$TAG_NAME" --notes-file "$notes_dir/verified"
           else
-            gh release create "$TAG_NAME" artifacts/* --title "Runcask ${TAG_NAME}" $PRE_FLAG --notes-file "$NOTES_FILE"
+            flags=(--verify-tag)
+            if [[ "$TAG_NAME" == *-* ]]; then flags+=(--prerelease); fi
+            gh release create "$TAG_NAME" artifacts/* --title "Runcask $TAG_NAME" "${flags[@]}" --notes-file "$notes_dir/verified"
           fi

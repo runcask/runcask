@@ -2,6 +2,17 @@
 
 All notable changes to **Runcask** are documented in this file.
 
+## Unreleased
+
+- Fixed PostgreSQL initialization, trial import and migration for Python and Node.js with the bundled server. SQLite initialization supports Node's built-in driver.
+- Corrected entrypoint detection and local workspace dependencies for npm, pnpm and Yarn. Excluded local database files, package manager credentials and machine-specific installation records from new builds.
+- Added native dependency warnings and corrected runtime and database names in build reports.
+- Verified macOS export payloads against their manifests, preserved helper permissions and validated Java compatibility. Fixed Lite workbench updates and separated Mac application updates from workbench updates.
+- Added staged runtime repairs with rollback, macOS PostgreSQL provisioning and checks for broken Gradle installs.
+- Limited distributed examples to the intended source files and corrected demo visit counts.
+- Fixed first-use output paths, project titles from Windows folders, and Python and Node.js startup diagnostics.
+- Honored npm shrinkwrap and optional dependencies, and rejected Next.js packages missing production output.
+
 ## v2.0.1 (2026-12-31)
 
 - **Strict `StartArgs` Whitelist Validation**: Enforced exact structured launch argument verification (`detect.ValidatePolyglotStart`) across both bundle verification (`build.CheckSettings`) and runtime execution (`probe.startPython` / `startNode`), blocking tampered manifests containing arbitrary interpreter flags (`-c`, `-e`, `--eval`, `-r`, etc.).

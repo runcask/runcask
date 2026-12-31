@@ -1,6 +1,7 @@
 package jvm
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -42,5 +43,43 @@ func TestGradle25Resolution(t *testing.T) {
 	writeScript(portableGradle9, "9.2.1")
 	if got := Gradle(25); got != portableGradle9 {
 		t.Fatalf("expected portable gradle 9 %q, got %q", portableGradle9, got)
+	}
+}
+
+func TestRuntimeHomeMatchingVersion(t *testing.T) {
+	makeHome := func(ver string) string {
+		dir := t.TempDir()
+		if err := os.Mkdir(filepath.Join(dir, "bin"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(Bin(dir, "java"), []byte("fixture"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "release"), []byte("JAVA_VERSION=\""+ver+"\"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	t.Setenv("P2A_RUNTIMES", t.TempDir())
+	for _, v := range []int{8, 17, 21, 25} {
+		ver := fmt.Sprint(v) + ".0.1"
+		if v == 8 {
+			ver = "1.8.0_402"
+		}
+		bundled, host := makeHome(ver), makeHome(ver)
+		env := fmt.Sprintf("P2A_JAVA%d", v)
+		t.Setenv(env, "")
+		t.Setenv("JAVA_HOME", host)
+		t.Setenv("P2A_JAVA", host)
+		if got := Home(v, bundled); got != bundled {
+			t.Errorf("Java %d ignored bundled runtime: %s", v, got)
+		}
+		if got := Home(v, makeHome("11.0.3")); got != host {
+			t.Errorf("Java %d kept an incompatible runtime: %s", v, got)
+		}
+		t.Setenv(env, host)
+		if got := Home(v, bundled); got != host {
+			t.Errorf("Java %d ignored explicit override: %s", v, got)
+		}
 	}
 }

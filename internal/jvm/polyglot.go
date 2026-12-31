@@ -158,3 +158,19 @@ func FindNode(bundledBases ...string) string {
 	}
 	return ""
 }
+
+// ResolveTool keeps Node and the package managers next to it together when
+// a desktop launch has a different PATH from the user's terminal.
+func ResolveTool(name string) string {
+	switch name {
+	case "node":
+		return FindNode()
+	case "npm", "pnpm", "yarn":
+		if node := FindNode(); node != "" {
+			if candidate, err := exec.LookPath(filepath.Join(filepath.Dir(node), name)); err == nil {
+				return candidate
+			}
+		}
+	}
+	return name
+}

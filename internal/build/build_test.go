@@ -37,6 +37,37 @@ func TestPaths(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+func TestFreshOutputParents(t *testing.T) {
+	d := t.TempDir()
+	root := filepath.Join(d, "项目")
+	put(t, filepath.Join(root, "input"), "original")
+	for _, src := range []string{root, filepath.Join(d, "alias")} {
+		if src != root {
+			if err := os.Symlink(root, src); err != nil {
+				t.Log("symlink check unavailable", err)
+				continue
+			}
+		}
+		if _, err := Run(t.Context(), root, filepath.Join(src, "local", "new", "bundle"), Options{}); err == nil || !strings.Contains(err.Error(), "OUT_INSIDE") {
+			t.Fatal(src, err)
+		}
+		if _, err := os.Lstat(filepath.Join(root, "local")); !os.IsNotExist(err) {
+			t.Fatal("created a directory inside the input tree", err)
+		}
+	}
+	put(t, filepath.Join(d, "file"), "unchanged")
+	if _, err := outputPath(root, filepath.Join(d, "file", "missing", "bundle")); err == nil || !strings.Contains(err.Error(), "OUT_PARENT") {
+		t.Fatal(err)
+	}
+	out := filepath.Join(d, "local", "new", "bundle")
+	if _, err := outputPath(root, out); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(d, "local")); !os.IsNotExist(err) {
+		t.Fatal("path check modified the disk", err)
+	}
+}
+
 func TestStage(t *testing.T) {
 	d := t.TempDir()
 	dest := t.TempDir()

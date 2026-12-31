@@ -22,12 +22,14 @@ var (
 		{"jre21.zip", "https://cdn.azul.com/zulu/bin/zulu21.54.201-ca-jre21.0.13.1-win_x64.zip", "888995f738298e22c34c3e4bf72230573360e4b63a19455ec76c0bf59235a972", "zulu21.54.201-ca-jre21.0.13.1-win_x64/"},
 		{"jre25.zip", "https://cdn.azul.com/zulu/bin/zulu25.38.201-ca-jre25.0.5.1-win_x64.zip", "6c2c84c1541ea2db58bf15387454b21911505ede8d02cfcb7afba2de680ae379", "zulu25.38.201-ca-jre25.0.5.1-win_x64/"},
 	}
-	pgJDBCSpec      = artifactSpec{"postgresql-42.7.15.jar", "https://repo.maven.apache.org/maven2/org/postgresql/postgresql/42.7.15/postgresql-42.7.15.jar", "9776fca62dfc84f312d5c1aff9791f6f3cf56d518a8eca4a3a8dca7a95ef8881", ""}
-	pgWinJarSpec    = artifactSpec{"embedded-postgres-binaries-windows-amd64-17.12.0.jar", "https://repo.maven.apache.org/maven2/io/zonky/test/postgres/embedded-postgres-binaries-windows-amd64/17.12.0/embedded-postgres-binaries-windows-amd64-17.12.0.jar", "bebadbe868ed53adb1c12033a381e41005915205ea9fedaa2349f5467fa7016b", ""}
-	pgWinTxzSHA     = "2456fe3f7b6a43a265b9b7220c575d2e4ef862720025d3990214e4bd02c3e1d1"
-	gradle8Spec     = artifactSpec{"gradle-8.14.3", "https://downloads.gradle.org/distributions/gradle-8.14.3-bin.zip", "bd71102213493060956ec229d946beee57158dbd89d0e62b91bca0fa2c5f3531", "gradle-8.14.3/"}
-	gradle9Spec     = artifactSpec{"gradle-9.2.1", "https://downloads.gradle.org/distributions/gradle-9.2.1-bin.zip", "72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f", "gradle-9.2.1/"}
-	h2JDBCSpec      = artifactSpec{"h2-2.3.232.jar", "https://repo.maven.apache.org/maven2/com/h2database/h2/2.3.232/h2-2.3.232.jar", "8dae62d22db8982c3dcb3826edb9c727c5d302063a67eef7d63d82de401f07d3", ""}
-	sqliteJDBCSpec  = artifactSpec{"sqlite-jdbc-3.49.1.0.jar", "https://repo.maven.apache.org/maven2/org/xerial/sqlite-jdbc/3.49.1.0/sqlite-jdbc-3.49.1.0.jar", "5c8609d2ca341deb8c6f71778974b5ba4995c7d32d7c7c89d9392a3e72c39291", ""}
-	slf4jAPISpec    = artifactSpec{"slf4j-api-2.0.17.jar", "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/2.0.17/slf4j-api-2.0.17.jar", "7b751d952061954d5abfed7181c1f645d336091b679891591d63329c622eb832", ""}
+	pgJDBCSpec     = artifactSpec{"postgresql-42.7.15.jar", "https://repo.maven.apache.org/maven2/org/postgresql/postgresql/42.7.15/postgresql-42.7.15.jar", "9776fca62dfc84f312d5c1aff9791f6f3cf56d518a8eca4a3a8dca7a95ef8881", ""}
+	pgMacARMSpec   = artifactSpec{"embedded-postgres-binaries-darwin-arm64v8-17.12.0.jar", "https://repo.maven.apache.org/maven2/io/zonky/test/postgres/embedded-postgres-binaries-darwin-arm64v8/17.12.0/embedded-postgres-binaries-darwin-arm64v8-17.12.0.jar", "31fcf0b329fa909e050c1bc615bdb0fd6180add1043c2612f5acd5a086449c0b", ""}
+	pgMacIntelSpec = artifactSpec{"embedded-postgres-binaries-darwin-amd64-17.12.0.jar", "https://repo.maven.apache.org/maven2/io/zonky/test/postgres/embedded-postgres-binaries-darwin-amd64/17.12.0/embedded-postgres-binaries-darwin-amd64-17.12.0.jar", "aa639f96ffc1358a6191364835d93a8739289cee01d95ff1eab54ffe365625a8", ""}
+	pgWinJarSpec   = artifactSpec{"embedded-postgres-binaries-windows-amd64-17.12.0.jar", "https://repo.maven.apache.org/maven2/io/zonky/test/postgres/embedded-postgres-binaries-windows-amd64/17.12.0/embedded-postgres-binaries-windows-amd64-17.12.0.jar", "bebadbe868ed53adb1c12033a381e41005915205ea9fedaa2349f5467fa7016b", ""}
+	pgWinTxzSHA    = "2456fe3f7b6a43a265b9b7220c575d2e4ef862720025d3990214e4bd02c3e1d1"
+	gradle8Spec    = artifactSpec{"gradle-8.14.3", "https://downloads.gradle.org/distributions/gradle-8.14.3-bin.zip", "bd71102213493060956ec229d946beee57158dbd89d0e62b91bca0fa2c5f3531", "gradle-8.14.3/"}
+	gradle9Spec    = artifactSpec{"gradle-9.2.1", "https://downloads.gradle.org/distributions/gradle-9.2.1-bin.zip", "72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f", "gradle-9.2.1/"}
+	h2JDBCSpec     = artifactSpec{"h2-2.3.232.jar", "https://repo.maven.apache.org/maven2/com/h2database/h2/2.3.232/h2-2.3.232.jar", "8dae62d22db8982c3dcb3826edb9c727c5d302063a67eef7d63d82de401f07d3", ""}
+	sqliteJDBCSpec = artifactSpec{"sqlite-jdbc-3.49.1.0.jar", "https://repo.maven.apache.org/maven2/org/xerial/sqlite-jdbc/3.49.1.0/sqlite-jdbc-3.49.1.0.jar", "5c8609d2ca341deb8c6f71778974b5ba4995c7d32d7c7c89d9392a3e72c39291", ""}
+	slf4jAPISpec   = artifactSpec{"slf4j-api-2.0.17.jar", "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/2.0.17/slf4j-api-2.0.17.jar", "7b751d952061954d5abfed7181c1f645d336091b679891591d63329c622eb832", ""}
 )

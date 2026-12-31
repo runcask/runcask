@@ -24,6 +24,9 @@ jobs:
       - name: Verify runtime SHA-256 manifest
         run: python3 -B tools/check-runtimes.py
 
+      - name: Test release checks
+        run: python3 -B tools/test_verify_release.py
+
       - name: Static checks (macOS + Windows cross-vet)
         run: |
           go vet ./...
@@ -75,6 +78,7 @@ jobs:
         shell: pwsh
         run: |
           .\tools\build-windows.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           .\bin\runcask.exe version
 
       - name: Package & verify Windows x64 Lite distribution
@@ -82,6 +86,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           python tools/win-release.py --lite dist/Runcask-Windows-x64-Lite.zip
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $line = (Get-Content dist/Runcask-Windows-x64-Lite.zip.sha256).Trim().Split(" ", [System.StringSplitOptions]::RemoveEmptyEntries)
           $got = (Get-FileHash -Algorithm SHA256 dist/Runcask-Windows-x64-Lite.zip).Hash.ToLowerInvariant()
           if ($got -ne $line[0].ToLowerInvariant()) { throw "SHA-256 mismatch: $got != $($line[0])" }

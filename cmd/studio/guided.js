@@ -80,7 +80,7 @@ const instructions=[
  '如果识别结果有误，请展开「项目识别与启动设置」修改。',
  '不使用数据库时可直接继续。更换数据库后，请先检查驱动再试导入。',
  '以下设置均可选，留空会使用默认值。',
- '确认配置后，点「构建并导出」。生成的安装包会自动试解压。'
+ '点「构建并导出 EXE」生成 Windows 安装包。制作 Mac 应用时，先点「仅构建」，再点「导出 macOS 应用」。'
 ]
 function closeGuide(){
  guideStep=0;delete document.body.dataset.guide
@@ -122,7 +122,7 @@ function renderGuide(x,p,old){
  hide('guidePick',!!x.Welcome)
  }
  hide('guidePrev',guideStep===1)
- text('guideNext',guideStep===5?'构建并导出':guideStep===1&&adding?'添加并识别':'保存并继续')
+ text('guideNext',guideStep===5?'构建并导出 EXE':guideStep===1&&adding?'添加并识别':'保存并继续')
  if(guideStep===2&&!busy)text('guideNote',x.Scanned?.Findings?.some(f=>f.Level==='error')?'请核对下方识别结果。数据库问题可在下一步处理。':'')
  const problem=x.Scanned?.Findings?.find(f=>f.Level==='error')
  if(guideStep===2||guideStep===3){
@@ -134,7 +134,7 @@ function renderGuide(x,p,old){
  if(guideStep===5){
  const scan=x.Scanned,err=scan?.Findings?.filter(v=>v.Level==='error')||[]
  const missing=(x.Checks||[]).filter(c=>!c.OK&&c.Group!=='运行').map(c=>c.Label)
- const list=[p.Title+'  v'+p.Version+'  ·  '+(p.Brand?.Publisher||'未填写发布方'),err.length?err.map(f=>f.Message).join('  '):scan?describe(scan):'等待扫描',p.Full?'携带完整运行库':'按需精简运行库',missing.length?'请核对环境中的缺项　'+missing.join('、'):'构建与导出组件已找到']
+ const list=[p.Title+'  v'+p.Version+'  ·  '+(p.Brand?.Publisher||'未填写发布方'),err.length?err.map(f=>f.Message).join('  '):scan?describe(scan):'等待扫描',p.Full?'携带完整 Windows 组件':'按需精简 Windows 组件',missing.length?'请核对环境中的缺项　'+missing.join('、'):'构建与导出组件已找到']
  if(p.Exports?.[0]?.Name&&p.Exports[0].Name!==exportAtStart){
  list.unshift('已生成　'+p.Exports[0].Name+'。可在下方校验和定位文件。')
  text('guideNext','完成')

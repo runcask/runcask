@@ -40,7 +40,8 @@ class Handler(BaseHTTPRequestHandler):
         return
 
     def do_GET(self):
-        if self.path == "/health":
+        path = self.path.split("?", 1)[0]
+        if path == "/health" or self.headers.get("X-Runcask-Probe") == "ready":
             body = json.dumps({"status": "ok", "runtime": "python"}).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -49,16 +50,23 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
             return
 
+        if path != "/":
+            self.send_response(404)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+
         count = next_visit()
         html = f"""<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>Runcask Python 示例</title></head>
 <body style="font-family:system-ui,sans-serif;max-width:520px;margin:64px auto;line-height:1.6">
 <h1>Runcask Python + SQLite 示例</h1>
 <p>当前累计访问次数：<strong>{count}</strong></p>
-<p>数据文件：<code>{SQLITE_PATH or '内存模式'}</code></p>
+<p>{"已保存到本机 SQLite 数据库" if SQLITE_PATH else "未启用持久化"}</p>
 </body></html>""".encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(html)))
         self.end_headers()
         self.wfile.write(html)

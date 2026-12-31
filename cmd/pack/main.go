@@ -33,10 +33,36 @@ func main() {
 	full := flag.Bool("full", false, "包含完整运行库")
 	sign := flag.Bool("sign", false, "使用已配置的 Authenticode 证书签名并校验")
 	flag.Parse()
+	if flag.NArg() != 0 {
+		fmt.Fprintln(os.Stderr, "请使用 -bundle 指定构建目录，-dest 指定完整的输出文件路径")
+		os.Exit(2)
+	}
+	if *target == "windows" && *macJRE != "" {
+		fmt.Fprintln(os.Stderr, "-mac-jre 只适用于 -target macos")
+		os.Exit(2)
+	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
 	if *target == "macos" {
-		if *dest == "C2C-Setup.exe" {
+		if *sign {
+			fmt.Fprintln(os.Stderr, "-sign 仅支持 Windows Authenticode，macOS 导出包未执行签名或公证")
+			os.Exit(2)
+		}
+		if *full && *macJRE == "" {
+			home, err := release.MacJavaHome(*bundle, "")
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			*macJRE = home
+		}
+		hasDest := false
+		flag.Visit(func(f *flag.Flag) {
+			if f.Name == "dest" {
+				hasDest = true
+			}
+		})
+		if !hasDest {
 			*dest = "App-macOS.zip"
 		}
 		if e := release.PublishMacOS(ctx, "bin", *bundle, *dest, p, *icon, *macJRE, func(n int, name string) { fmt.Printf("[%d/5] %s\n", n, name) }); e != nil {

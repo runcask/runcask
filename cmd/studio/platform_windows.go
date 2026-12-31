@@ -127,7 +127,7 @@ func chooseFolderModern(ctx context.Context) (string, error) {
 	go func() {
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
-		dlg, done, err := createModernFolderDialog("选择 Java 项目根目录或存放 JAR 的文件夹")
+		dlg, done, err := createModernFolderDialog("选择 Java、Python、Node.js 项目根目录或存放 JAR、WAR 的文件夹")
 		if err != nil {
 			ch <- result{"", err}
 			return
@@ -179,7 +179,7 @@ func chooseFolderModern(ctx context.Context) (string, error) {
 
 func chooseFolderPowerShell(ctx context.Context) (string, error) {
 	ps := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-	script := `[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = '选择 Java 项目根目录或存放 JAR 的文件夹'; $d.ShowNewFolderButton = $false; if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Write($d.SelectedPath) }`
+	script := `[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = '选择 Java、Python、Node.js 项目根目录或存放 JAR、WAR 的文件夹'; $d.ShowNewFolderButton = $false; if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Write($d.SelectedPath) }`
 	cmd := exec.CommandContext(ctx, ps, "-NoProfile", "-NonInteractive", "-STA", "-Command", script)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
 	out, err := cmd.Output()

@@ -21,22 +21,84 @@ import (
 )
 
 const pySQLiteInitScript = `import base64, json, sqlite3, sys
-payload = json.loads(sys.stdin.read())
+payload = json.loads(sys.stdin.buffer.read().decode('utf-8'))
 conn = sqlite3.connect(payload["db"])
 try:
     for idx, item in enumerate(payload["scripts"], start=1):
         try:
             conn.executescript(item["text"])
-        except Exception as exc:
-            print(f"ERROR {idx} {exc}", flush=True)
+        except sqlite3.Error:
+            print(f"ERROR {idx}", flush=True)
             sys.exit(1)
     conn.commit()
-    cur = conn.execute("SELECT name FROM sqlite_master WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' ORDER BY name")
-    for (name,) in cur.fetchall():
+    cur = conn.execute("SELECT name FROM sqlite_master WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' ORDER BY name LIMIT 200")
+    for (name,) in cur:
         print("TABLE " + base64.b64encode(name.encode("utf-8")).decode("ascii"), flush=True)
 finally:
     conn.close()
 `
+
+// An unavailable built-in module is the only case in which it is safe to
+// try another interpreter. Never replay SQL after opening a database.
+const nodeSQLiteInitScript = `
+let DatabaseSync
+try { ({ DatabaseSync } = require('node:sqlite')) } catch { process.exit(78) }
+if (!DatabaseSync) process.exit(78)
+const input = JSON.parse(require('node:fs').readFileSync(0, 'utf8'))
+const db = new DatabaseSync(input.db)
+try {
+    for (const [index, item] of input.scripts.entries()) {
+        try { db.exec(item.text) } catch {
+            console.log("ERROR " + (index + 1))
+            process.exitCode = 1
+            break
+        }
+    }
+    if (!process.exitCode) {
+        const sql = "SELECT name FROM sqlite_master WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' ORDER BY name LIMIT 200"
+        for (const row of db.prepare(sql).all()) console.log("TABLE " + Buffer.from(row.name).toString('base64'))
+    }
+} finally { db.close() }
+`
+
+func sqliteScriptError(files []detect.SQLFile, index int) error {
+	if index > 0 && index <= len(files) {
+		return fmt.Errorf("SQLITE 第 %d 段 %s 执行失败，请核对 SQLite 语法和顺序", index, files[index-1].Name)
+	}
+	return errors.New("SQLITE 初始化失败，请检查 SQLite 支持和脚本语法")
+}
+
+func (i *instance) sqliteHelper(cmd *exec.Cmd, raw []byte, files []detect.SQLFile) ([]string, error) {
+	cmd.Env = replacePathEnv(cmd.Env, filepath.Dir(cmd.Path))
+	cmd.Stdin = bytes.NewReader(raw)
+	out, err := cmd.Output()
+	if i.ctx.Err() != nil {
+		return nil, i.ctx.Err()
+	}
+	if err != nil {
+		if cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == 78 && cmd.Args[1] == "-e" {
+			return nil, errNoNodeSQLite
+		}
+		n := 0
+		if value, ok := strings.CutPrefix(strings.TrimSpace(string(out)), "ERROR "); ok {
+			n, _ = strconv.Atoi(value)
+		}
+		return nil, sqliteScriptError(files, n)
+	}
+	var tables []string
+	for _, line := range strings.Split(string(out), "\n") {
+		if s, ok := strings.CutPrefix(strings.TrimSpace(line), "TABLE "); ok {
+			b, e := base64.StdEncoding.DecodeString(s)
+			if e != nil {
+				return nil, errors.New("SQLITE 无法读取表名")
+			}
+			tables = append(tables, string(b))
+		}
+	}
+	return tables, nil
+}
+
+var errNoNodeSQLite = errors.New("Node.js 未提供内置 SQLite 模块")
 
 func (i *instance) initNativeSQLite(files []detect.SQLFile, migrate bool) ([]string, error) {
 	dataDir := filepath.Join(i.dir, "data")
@@ -57,56 +119,28 @@ func (i *instance) initNativeSQLite(files []detect.SQLFile, migrate bool) ([]str
 		return nil, nil
 	}
 
-	pyExe := jvm.FindPython(filepath.Dir(i.cfg.Bundle))
-	if pyExe != "" {
-		type scriptItem struct {
-			Name string `json:"name"`
-			Text string `json:"text"`
-		}
-		payload := struct {
-			DB      string       `json:"db"`
-			Scripts []scriptItem `json:"scripts"`
-		}{DB: dbPath}
-		for _, f := range files {
-			payload.Scripts = append(payload.Scripts, scriptItem{Name: f.Name, Text: f.Text})
-		}
-		raw, err := json.Marshal(payload)
-		if err != nil {
-			return nil, err
-		}
-		cmd := i.command(i.ctx, pyExe, "-I", "-c", pySQLiteInitScript)
-		cmd.Env = append(cmd.Env, "PYTHONIOENCODING=utf-8")
-		if runtime.GOOS == "windows" {
-			cmd.Env = replacePathEnv(cmd.Env, filepath.Dir(pyExe))
-		}
-		cmd.Stdin = bytes.NewReader(raw)
-		out, err := cmd.CombinedOutput()
-		if i.ctx.Err() != nil {
-			return nil, i.ctx.Err()
-		}
-		if err != nil {
-			n := 0
-			var rest string
-			if _, rest, ok := strings.Cut(strings.TrimSpace(string(out)), "ERROR "); ok {
-				if sp := strings.IndexByte(rest, ' '); sp > 0 {
-					n, _ = strconv.Atoi(rest[:sp])
-					rest = strings.TrimSpace(rest[sp+1:])
-				}
-			}
-			if n > 0 && n <= len(files) {
-				return nil, fmt.Errorf("SQLITE 第 %d 段 %s 执行失败（%s），请核对 SQLite 语法和顺序", n, files[n-1].Name, rest)
-			}
-			return nil, fmt.Errorf("SQLITE 初始化失败，请检查 Python sqlite3 支持和脚本语法")
-		}
-		var tables []string
-		for _, line := range strings.Split(string(out), "\n") {
-			if s, ok := strings.CutPrefix(strings.TrimSpace(line), "TABLE "); ok {
-				if b, e := base64.StdEncoding.DecodeString(s); e == nil {
-					tables = append(tables, string(b))
-				}
+	payload := struct {
+		DB      string              `json:"db"`
+		Scripts []map[string]string `json:"scripts"`
+	}{DB: dbPath}
+	for _, file := range files {
+		payload.Scripts = append(payload.Scripts, map[string]string{"text": file.Text})
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	base := filepath.Dir(i.cfg.Bundle)
+	if i.project.IsNode() {
+		if node := jvm.FindNode(base); node != "" {
+			tables, err := i.sqliteHelper(i.command(i.ctx, node, "-e", nodeSQLiteInitScript), raw, files)
+			if !errors.Is(err, errNoNodeSQLite) {
+				return tables, err
 			}
 		}
-		return tables, nil
+	}
+	if pyExe := jvm.FindPython(base); pyExe != "" {
+		return i.sqliteHelper(i.command(i.ctx, pyExe, "-I", "-c", pySQLiteInitScript), raw, files)
 	}
 
 	// Fallback to system sqlite3 CLI when Python is unavailable.
@@ -116,21 +150,24 @@ func (i *instance) initNativeSQLite(files []detect.SQLFile, migrate bool) ([]str
 	}
 	cli, err := exec.LookPath(sqliteBin)
 	if err != nil {
-		return nil, errors.New("SQLITE 执行初始化脚本需要本机 Python 3 或 sqlite3 命令行工具")
+		return nil, errors.New("SQLITE 执行初始化脚本需要带内置 SQLite 的 Node.js、Python 3 或 sqlite3 命令行工具")
 	}
 	for idx, f := range files {
 		cmd := i.command(i.ctx, cli, "-bail", dbPath)
 		cmd.Stdin = strings.NewReader(f.Text + "\n")
-		if out, e := cmd.CombinedOutput(); e != nil {
+		if e := cmd.Run(); e != nil {
 			if i.ctx.Err() != nil {
 				return nil, i.ctx.Err()
 			}
-			return nil, fmt.Errorf("SQLITE 第 %d 段 %s 执行失败：%s", idx+1, f.Name, strings.TrimSpace(string(out)))
+			return nil, sqliteScriptError(files, idx+1)
 		}
 	}
-	out, err := i.command(i.ctx, cli, dbPath, "SELECT name FROM sqlite_master WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' ORDER BY name;").Output()
+	out, err := i.command(i.ctx, cli, dbPath, "SELECT name FROM sqlite_master WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' ORDER BY name LIMIT 200;").Output()
+	if i.ctx.Err() != nil {
+		return nil, i.ctx.Err()
+	}
 	if err != nil {
-		return nil, nil
+		return nil, errors.New("SQLITE 无法查询已导入的表")
 	}
 	var tables []string
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
@@ -142,6 +179,9 @@ func (i *instance) initNativeSQLite(files []detect.SQLFile, migrate bool) ([]str
 }
 
 func (i *instance) initNativePostgres(files []detect.SQLFile, migrate bool) (tables []string, err error) {
+	if !detect.ValidDatabase(i.project.Database) {
+		return nil, errors.New("POSTGRES 无效数据库名")
+	}
 	if !migrate {
 		if err := os.MkdirAll(filepath.Join(i.dir, "data"), 0700); err != nil {
 			return nil, err
@@ -165,42 +205,30 @@ func (i *instance) initNativePostgres(files []detect.SQLFile, migrate bool) (tab
 	}
 	defer func() { err = errors.Join(err, i.stopPG(db)) }()
 
-	runPSQL := func(user, pass, dbName, sqlText string) (string, error) {
-		ctx, cancel := context.WithTimeout(i.ctx, 30*time.Second)
-		defer cancel()
-		cmd := i.pgCommand(ctx, "psql", "-h", "127.0.0.1", "-p", strconv.Itoa(i.port), "-U", user, "-d", dbName, "-v", "ON_ERROR_STOP=1", "-q", "-t", "-A")
-		cmd.Env = append(cmd.Env, "PGPASSWORD="+pass)
-		cmd.Stdin = strings.NewReader(sqlText + "\n")
-		out, e := cmd.CombinedOutput()
-		if e != nil {
-			return "", fmt.Errorf("%s", strings.TrimSpace(string(out)))
-		}
-		return strings.TrimSpace(string(out)), nil
-	}
-
 	if !migrate {
-		// Database name is already strictly validated by detect.ValidDatabase (alphanumeric/_/-).
-		dbIdent := `"` + i.project.Database + `"`
-		passLit := "'" + strings.ReplaceAll(i.app, "'", "''") + "'"
-		bootstrap := fmt.Sprintf("CREATE ROLE p2a LOGIN PASSWORD %s;\nCREATE DATABASE %s OWNER p2a ENCODING 'UTF8';\n", passLit, dbIdent)
-		if _, err := runPSQL("postgres", i.master, "postgres", bootstrap); err != nil {
-			return nil, fmt.Errorf("POSTGRES 初始化角色和库失败：%v", err)
+		err = i.withPG("postgres", i.master, "postgres", func(p pgSession) error {
+			// CREATE DATABASE must run outside a transaction, in its own query.
+			if _, e := p.query("CREATE ROLE p2a LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '"+strings.ReplaceAll(i.app, "'", "''")+"'", false); e != nil {
+				return e
+			}
+			_, e := p.query("CREATE DATABASE \""+i.project.Database+"\" OWNER p2a ENCODING 'UTF8'", false)
+			return e
+		})
+		if err != nil {
+			return nil, fmt.Errorf("POSTGRES 初始化角色和库失败：%w", err)
 		}
 	}
-	for idx, f := range files {
-		if _, err := runPSQL("p2a", i.app, i.project.Database, f.Text); err != nil {
-			return nil, fmt.Errorf("POSTGRES 第 %d 段 %s 执行失败：%v", idx+1, f.Name, err)
-		}
-	}
-	out, err := runPSQL("p2a", i.app, i.project.Database, "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename;")
-	if err == nil && out != "" {
-		for _, line := range strings.Split(out, "\n") {
-			if s := strings.TrimSpace(line); s != "" {
-				tables = append(tables, s)
+	err = i.withPG("p2a", i.app, i.project.Database, func(p pgSession) error {
+		for idx, f := range files {
+			if _, e := p.query(f.Text, false); e != nil {
+				return fmt.Errorf("POSTGRES 第 %d 段 %s 执行失败：%w", idx+1, f.Name, e)
 			}
 		}
-	}
-	return tables, nil
+		var e error
+		tables, e = p.query("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename LIMIT 200", true)
+		return e
+	})
+	return tables, err
 }
 
 func (i *instance) initNativeDB(files []detect.SQLFile, migrate bool) ([]string, error) {
@@ -342,10 +370,10 @@ func (i *instance) startPython() (*child, error) {
 	cmd.Env = append(cmd.Env, i.polyglotEnv()...)
 	cmd.Env = append(cmd.Env, i.extraEnv...)
 
-	finish := build.WatchStartupLog(cmd, i.cfg.LogFile)
+	finish := build.WatchRuntimeStartupLog(cmd, i.cfg.LogFile, "PYTHON")
 	p, err := start(cmd)
 	if err != nil {
-		return nil, err
+		return nil, finish(err)
 	}
 	err = i.ready(p, "PYTHON", 45*time.Second, i.httpReady)
 	err = finish(err)
@@ -382,10 +410,10 @@ func (i *instance) startNode() (*child, error) {
 	cmd.Env = append(cmd.Env, i.polyglotEnv()...)
 	cmd.Env = append(cmd.Env, i.extraEnv...)
 
-	finish := build.WatchStartupLog(cmd, i.cfg.LogFile)
+	finish := build.WatchRuntimeStartupLog(cmd, i.cfg.LogFile, "NODE")
 	p, err := start(cmd)
 	if err != nil {
-		return nil, err
+		return nil, finish(err)
 	}
 	err = i.ready(p, "NODE", 45*time.Second, i.httpReady)
 	err = finish(err)

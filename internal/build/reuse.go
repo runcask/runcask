@@ -50,7 +50,7 @@ func (o Options) plan(ctx context.Context, r *Report) reusePlan {
 			if name == "" {
 				continue
 			}
-			path, e := exec.LookPath(name)
+			path, e := exec.LookPath(jvm.ResolveTool(name))
 			if e != nil {
 				return ""
 			}

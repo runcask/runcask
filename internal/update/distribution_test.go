@@ -104,6 +104,39 @@ func TestWindowsUpdateInstall(t *testing.T) {
 		t.Fatal("accepted replay")
 	}
 }
+func TestMacReceiptEditions(t *testing.T) {
+	root := t.TempDir()
+	receipt := filepath.Join(root, "distribution.json")
+	hashes := make(map[string]string)
+	for _, name := range requiredMacFiles {
+		hashes[name] = "sum"
+	}
+	check := func(want bool) {
+		t.Helper()
+		data, err := json.Marshal(hashes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(receipt, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = readMacReceipt(root); (err == nil) != want {
+			t.Fatalf("valid=%v, err=%v", want, err)
+		}
+	}
+	check(false)
+	hashes["tools/windows-deps.sh"] = "sum"
+	check(true)
+	for i, name := range offlineMacFiles {
+		hashes[name] = "sum"
+		check(i == len(offlineMacFiles)-1)
+	}
+	delete(hashes, "tools/windows-deps.sh")
+	check(true) // older full distribution
+	hashes[offlineMacFiles[0]] = ""
+	check(false)
+}
+
 func TestMacUpdateInstall(t *testing.T) {
 	path := os.Getenv("P2A_MAC_INSTALLER")
 	if path == "" {
@@ -141,12 +174,27 @@ func TestMacUpdateInstall(t *testing.T) {
 	if e = os.WriteFile(user, []byte("keep"), 0600); e != nil {
 		t.Fatal(e)
 	}
+	download := filepath.Join(root, filepath.FromSlash(offlineMacFiles[0]))
+	lite := hashes[offlineMacFiles[0]] == ""
+	if lite {
+		if err := os.MkdirAll(filepath.Dir(download), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(download, []byte("local download"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if e = ApplyMac(t.Context(), root, folder, src, d, "1.0.0"); e != nil {
 		t.Fatal(e)
 	}
 	real, _ := filepath.EvalSymlinks(root)
 	if e = checkMac(t.Context(), real, Version); e != nil {
 		t.Fatal(e)
+	}
+	if lite {
+		if b, err := os.ReadFile(download); err != nil || string(b) != "local download" {
+			t.Fatal("Lite update changed locally fetched component", err)
+		}
 	}
 	b, e := os.ReadFile(user)
 	if e != nil || string(b) != "keep" {
@@ -336,25 +384,31 @@ func TestRealPriorMacClientUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Launch the REAL prior bin/studio binary in an isolated P2A_DATA directory.
+	// Older and newer clients use different data-root environment names.
 	dataDir := t.TempDir()
 	cmd := exec.Command(filepath.Join(root, "bin", "studio"))
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(),
+		"RUNCASK_DATA="+dataDir,
 		"P2A_DATA="+dataDir,
+		"P2A_PANEL=native",
+		"P2A_STATE_KEY_DIR="+filepath.Join(work, "keys"),
 		"P2A_C2C="+filepath.Join(work, "empty"),
 		"P2A_OPEN_BROWSER=0",
 	)
-	var outBuf bytes.Buffer
-	cmd.Stdout = &outBuf
-	cmd.Stderr = &outBuf
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("failed to start prior studio (%s): %v", oldVer, err)
 	}
+	// One goroutine owns Wait. Killing the process on failure also unblocks
+	// that goroutine. Keep the private launch URL out of test output.
+	waitDone := make(chan error, 1)
+	go func() { defer close(waitDone); waitDone <- cmd.Wait() }()
 	defer func() {
-		if cmd.Process != nil && cmd.ProcessState == nil {
+		select {
+		case <-waitDone:
+		default:
 			_ = cmd.Process.Kill()
-			_ = cmd.Wait()
+			<-waitDone
 		}
 	}()
 
@@ -366,10 +420,14 @@ func TestRealPriorMacClientUpgrade(t *testing.T) {
 			launchURL = strings.TrimSpace(string(b))
 			break
 		}
-		time.Sleep(100 * time.Millisecond)
+		select {
+		case exit := <-waitDone:
+			t.Fatalf("prior studio (%s) exited before startup: %v", oldVer, exit)
+		case <-time.After(100 * time.Millisecond):
+		}
 	}
 	if launchURL == "" {
-		t.Fatalf("prior studio (%s) did not write launch URL; output=%s", oldVer, outBuf.String())
+		t.Fatalf("prior studio (%s) did not write launch URL", oldVer)
 	}
 
 	jar, _ := cookiejar.New(nil)
@@ -452,12 +510,10 @@ func TestRealPriorMacClientUpgrade(t *testing.T) {
 	// 2. Request installUpdate so the REAL prior client shuts down and runs its own ApplyMac!
 	callAPI(map[string]any{"Action": "installUpdate", "ID": targetDigest})
 
-	waitDone := make(chan error, 1)
-	go func() { waitDone <- cmd.Wait() }()
 	select {
 	case err := <-waitDone:
 		if err != nil {
-			t.Fatalf("prior studio exited with error: %v output=%s", err, outBuf.String())
+			t.Fatalf("prior studio exited with error: %v", err)
 		}
 	case <-time.After(60 * time.Second):
 		t.Fatalf("prior studio did not finish update within 60s")

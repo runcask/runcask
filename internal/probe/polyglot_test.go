@@ -2,8 +2,10 @@ package probe_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"runcask/internal/audit"
 	"runcask/internal/build"
@@ -39,7 +41,7 @@ func TestPythonSQLiteEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	exampleDir := filepath.Join(repoRoot, "examples", "python-http")
-	choices := detect.Choices{DB: "sqlite", SQL: "seeds/visits.sql", Health: "/health"}
+	choices := detect.Choices{DB: "sqlite", SQL: "seeds/visits.sql"}
 
 	// 1. Preview + native SQLite TrialEmbedded (zero Java / JDBC required)
 	prev, files, err := detect.PreviewSQL(exampleDir, choices)
@@ -99,7 +101,11 @@ func TestPythonSQLiteEndToEnd(t *testing.T) {
 			if code != 200 || !strings.Contains(health, `"python"`) {
 				t.Fatalf("unexpected /health: code=%d body=%s", code, health)
 			}
-			code, body := httpGetBody(t, origin+"/")
+			_, _ = httpGetBody(t, origin+"/favicon.ico")
+			code, body := httpGetBody(t, origin+"/?demo=1")
+			if strings.Contains(body, dataRoot) {
+				t.Fatal("absolute local data path exposed in demo")
+			}
 			if code != 200 || !strings.Contains(body, "<strong>"+wantCount+"</strong>") {
 				t.Fatalf("expected visit count %s, got code=%d body=%s", wantCount, code, body)
 			}
@@ -125,7 +131,7 @@ func TestNodeHTTPEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	exampleDir := filepath.Join(repoRoot, "examples", "node-http")
-	choices := detect.Choices{DB: "none", Health: "/health"}
+	choices := detect.Choices{DB: "none"}
 
 	bundle := filepath.Join(t.TempDir(), "node-bundle")
 	rep, err := build.Run(context.Background(), exampleDir, bundle, build.Options{Choices: choices, Offline: true})
@@ -167,7 +173,11 @@ func TestNodeHTTPEndToEnd(t *testing.T) {
 			if code != 200 || !strings.Contains(health, `"node"`) {
 				t.Fatalf("unexpected /health: code=%d body=%s", code, health)
 			}
-			code, body := httpGetBody(t, origin+"/")
+			_, _ = httpGetBody(t, origin+"/favicon.ico")
+			code, body := httpGetBody(t, origin+"/?demo=1")
+			if strings.Contains(body, dataRoot) {
+				t.Fatal("absolute local data path exposed in demo")
+			}
 			if code != 200 || !strings.Contains(body, "<strong>"+wantCount+"</strong>") {
 				t.Fatalf("expected visit count %s, got code=%d body=%s", wantCount, code, body)
 			}
@@ -181,4 +191,40 @@ func TestNodeHTTPEndToEnd(t *testing.T) {
 	}
 	runOnce("1")
 	runOnce("2")
+}
+
+func TestMissingModuleDiagnosis(t *testing.T) {
+	for _, tc := range []struct{ stage, exe, file, code string }{
+		{"PYTHON", jvm.FindPython(), "server.py", "import missing_rc_diagnostic_fixture_4623\n"},
+		{"NODE", jvm.FindNode(), "server.js", "require('./missing_rc_diagnostic_fixture_4623')\n"},
+	} {
+		t.Run(tc.stage, func(t *testing.T) {
+			if tc.exe == "" {
+				t.Skip("requires runtime")
+			}
+			src := t.TempDir()
+			if err := os.WriteFile(filepath.Join(src, tc.file), []byte(tc.code), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if tc.stage == "NODE" {
+				if err := os.WriteFile(filepath.Join(src, "package.json"), []byte("{}"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			conf := probe.Config{Bundle: filepath.Join(t.TempDir(), "app"), LogFile: filepath.Join(t.TempDir(), "startup.log")}
+			if _, err := build.Run(t.Context(), src, conf.Bundle, build.Options{Offline: true, Choices: detect.Choices{DB: "none"}}); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			err := probe.Persistent(ctx, conf, t.TempDir(), func(string) {}, func(string) { cancel() })
+			var d *build.Diagnosis
+			if !errors.As(err, &d) || d.Stage != tc.stage || d.Code != "MODULE" || d.Fix == "" || strings.Contains(d.Error(), "missing_rc_diagnostic_fixture") {
+				t.Errorf("unexpected diagnostic: %v", err)
+			}
+			if log, e := os.ReadFile(conf.LogFile); e != nil || !strings.Contains(string(log), tc.stage+"_START") || strings.Contains(string(log), "JAVA_START") {
+				t.Errorf("incorrect log stage: %v", e)
+			}
+		})
+	}
 }

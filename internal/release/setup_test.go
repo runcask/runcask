@@ -100,3 +100,42 @@ func TestInstallerLifecycle(t *testing.T) {
 		t.Fatal("program still present")
 	}
 }
+
+func TestExportLocation(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "bundle")
+	if err := os.Mkdir(src, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkExportLocation(filepath.Join(dir, "bundle-export", "app.exe"), src); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkExportLocation(filepath.Join(src, "app.exe"), src); err == nil {
+		t.Fatal("accepted recursive package")
+	}
+	alias := filepath.Join(dir, "alias")
+	if err := os.Symlink(src, alias); err == nil {
+		if err := checkExportLocation(filepath.Join(alias, "out", "app.exe"), src); err == nil {
+			t.Fatal("accepted recursive package through alias")
+		}
+	}
+}
+
+func TestOutputNameMatchesTarget(t *testing.T) {
+	for _, ext := range []string{".exe", ".zip"} {
+		for _, name := range []string{"app", ".exe", ".zip", "app.zip.exe.md", "wrong\nname" + ext, " " + ext, "app" + ext + " "} {
+			if checkOutputName(name, ext) == nil {
+				t.Errorf("accepted %q", name)
+			}
+		}
+		if err := checkOutputName(filepath.Join("new", "测试 app"+ext), ext); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if checkOutputName("app.zip", ".exe") == nil || checkOutputName("app.exe", ".zip") == nil {
+		t.Fatal("accepted wrong platform extension")
+	}
+	if err := checkOutputName("Demo.EXE", ".exe"); err != nil {
+		t.Fatal(err)
+	}
+}

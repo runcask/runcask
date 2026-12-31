@@ -22,15 +22,17 @@ summary{cursor:pointer;color:#085c65}li{overflow-wrap:anywhere}footer{font-size:
 <section><h2>构建结果</h2>
 <dl><dt>前端</dt><dd>{{if .Project.Adapt}}{{if .Project.Adapt.Frontend}}{{.Project.Adapt.WebScript}}{{else}}由后端提供{{end}}{{else}}Vue {{.Project.Vue}} · Vite {{.Project.Vite}}{{end}} · {{.Web}} 个网页资源</dd>
 <dt>接口与路由</dt><dd><code>{{if .Project.Adapt}}{{.Project.Adapt.Entry}}{{else}}/login{{end}} {{.Project.API}} {{.Project.Router}}</code></dd>
-<dt>后端</dt><dd>{{.Project.Engine}} {{.Project.SpringBoot}} · 运行库 Java {{.Project.JVM}} · 项目声明或入口 Java {{.Project.Java}}</dd>
+<dt>后端</dt><dd>{{if .Project.IsPython}}Python 3{{else if .Project.IsNode}}Node.js{{else}}Java {{.Project.JVM}}{{end}} · {{.Project.Engine}}{{if .Project.SpringBoot}} {{.Project.SpringBoot}}{{end}}{{if and .Project.IsJava .Project.Java}} · 项目声明或入口 Java {{.Project.Java}}{{end}}</dd>
 <dt>启动入口</dt><dd><code>{{.Project.Module}} → {{.StartClass}}</code></dd>
-<dt>数据脚本</dt><dd>{{if .Project.Database}}MySQL {{.Project.Database}} · {{len .Project.Scripts}} 项初始化脚本，未执行{{else}}无 MySQL{{end}} · {{if .Project.Redis}}启用缓存{{else}}无缓存{{end}}</dd>
+<dt>数据脚本</dt><dd>{{if .Project.Database}}{{if .Project.PostgreSQL}}PostgreSQL 17{{else if eq .Project.DBKind "sqlite"}}SQLite{{else if eq .Project.DBKind "h2"}}H2{{else}}MySQL{{end}} {{.Project.Database}} · {{len .Project.Scripts}} 项初始化脚本，构建时不执行{{else}}无数据库{{end}} · {{if .Project.Redis}}启用缓存{{else}}无缓存{{end}}</dd>
 <dt>源码基线</dt><dd>{{len .Inputs}} 个输入文件 · Git {{.Worktree}}<br><code>{{.Revision}}</code></dd></dl></section>
 <section><h2>使用前须知</h2>
 <p>此目录供本地开发验证，含真实业务代码和初始化数据。未集成 Windows 运行环境，未验证业务登录或数据库启动。对外分发前需审查配置与数据。</p>
 {{range .Project.Findings}}<div class="alert"><b>{{.Code}}</b>　{{.Message}}<br><code>{{.File}}</code></div>{{end}}
 {{if .Project.Destructive}}<p>检测到可能清空数据的文件</p><ul>{{range .Project.Destructive}}<li><code>{{.}}</code></li>{{end}}</ul>{{end}}</section>
 <section><h2>构建过程</h2>{{range .Steps}}<div class="row"><code>{{.Command}}</code><span>{{secs .Milliseconds}} 秒</span></div>{{end}}
-<p>Node {{.Node}} · npm {{.NPM}} · {{.Maven}}</p>
+{{if .Python}}<p>Python 解释器　{{.Python}}</p>{{end}}
+{{if and .Node (ne .Node "—")}}<p>Node.js {{.Node}}{{if and .NPM (ne .NPM "—")}} · {{if and .Project.IsNode .Project.Adapt.NodeManager}}{{.Project.Adapt.NodeManager}}{{else}}{{.Project.Adapt.Manager}}{{end}} {{.NPM}}{{end}}</p>{{end}}
+{{if and .Maven (ne .Maven "—")}}<p>{{.Maven}}</p>{{end}}
 <details><summary>查看 SQL 引用顺序</summary><ol>{{range .Project.Scripts}}<li><code>{{.}}</code></li>{{end}}</ol></details></section>
 <footer>Runcask · 仅表示生成报告时的文件状态。大小与数量不含 manifest.json。</footer></main></html>

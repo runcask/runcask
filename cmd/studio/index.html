@@ -112,7 +112,7 @@
 <div class="fields"><label>发布方<input id="publisher" maxlength="40" placeholder="团队或个人名称"></label><label>主题色<input id="accent" type="color" value="#10695c"></label></div>
 <label>安装欢迎语<input id="welcome" type="text" maxlength="100" placeholder="例如 欢迎体验校园集市"></label>
 <label>启动画面文案<input id="splash" type="text" maxlength="50" placeholder="例如 正在准备你的校园集市"></label>
-<label for="icon">Windows 桌面快捷方式图标（可选）</label>
+<label for="icon">应用图标（Windows 快捷方式和 macOS 应用，可选）</label>
 <div class="row"><input id="icon" type="text" placeholder="留空使用默认图标，或粘贴正方形 PNG 文件路径"><button type="button" id="pickIcon" hidden>选择 PNG…</button></div>
 <div id="brandCard"><b id="brandApp"></b><span id="brandBy"></span><div id="brandWelcome"></div><div id="brandSplash"></div></div>
 <p class="sub">主题色用于安装进度条、启动页和工作台按钮。安装确认窗口使用系统配色，显示欢迎语和应用图标。桌面快捷方式也会使用该图标。</p></details>
@@ -136,16 +136,16 @@
 <label>打开页面<input id="Entry" placeholder="例如 / 或 /login"></label>
 <label>Redis 缓存<select id="Cache"><option value="">自动识别</option><option value="on">启用</option><option value="off">关闭</option></select></label></div></details>
 <details class="options" id="import"><summary>数据库与 SQL 导入</summary>
-<div class="fields"><label>数据库<select id="DB"><option value="">自动识别</option><option value="mysql">独立 MySQL 8.4</option><option value="postgresql">独立 PostgreSQL 17</option><option value="h2">H2 文件数据库</option><option value="sqlite">SQLite 文件数据库</option><option value="none">不使用数据库</option></select></label>
+<div class="fields"><label>数据库<select id="DB"><option value="">自动识别</option><option value="mysql">独立 MySQL 8.4</option><option value="postgresql">独立 PostgreSQL 17</option><option value="h2">H2 文件数据库（仅 Java）</option><option value="sqlite">SQLite 文件数据库</option><option value="none">不使用数据库</option></select></label>
 <label>数据库名<input id="Database" placeholder="自动或 appdb"></label></div>
 <div class="row"><label for="SQL">初始化脚本 · 从上往下执行</label><button type="button" id="pickSQL" hidden>追加 SQL…</button></div>
 <textarea id="SQL" rows="2" spellcheck="false" placeholder="sql/01_schema.sql&#10;sql/02_data.sql"></textarea>
 <div id="queueList"></div>
 <div class="actions minor"><button id="previewSQL" type="button">预览顺序</button><button id="trialSQL" type="button">临时试导入</button><button id="clearSQL" class="textBtn" type="button">恢复自动查找</button></div>
-<p class="sub">试导入按所选引擎在临时目录中执行脚本并列出表名。PostgreSQL、H2 和 SQLite 会随应用携带 JDBC 驱动，首次使用请先保存设置并在本机工具清单中配置缺失的驱动。请使用相应引擎的 SQL 方言。结束后清理临时库。请只使用可信脚本。</p>
+<p class="sub">试导入会在临时库执行脚本、列出表名并清理临时库。请只使用可信脚本。Java 项目使用 PostgreSQL、H2 或 SQLite 时会携带 JDBC 驱动，可在本机工具清单中补齐。Python 和 Node.js 项目请在依赖清单中声明应用所需的数据库驱动。</p>
 <div id="sqlResult" aria-live="polite" hidden></div>
 <p class="sub">每行一个 UTF-8 文件，可填绝对路径。留空查找 init.sql 或 schema.sql 和 data.sql。仅首次导入，已有数据不会自动覆盖。脚本内容会随安装包交付，请先脱敏。</p></details>
-<div id="buildOptions"><label><input id="full" type="checkbox"> 携带完整运行库（默认按需精简）</label>
+<div id="buildOptions"><label><input id="full" type="checkbox"> 携带完整运行库（Windows 数据库和缓存组件，Mac 内嵌 Java）</label>
 <label><input id="online" type="checkbox"> 允许下载缺失的构建依赖，npm 使用官方源</label>
 <label><input id="central" type="checkbox"> 仅使用 Maven Central 获取公开依赖</label>
 <p class="sub">该选项会跳过用户的 Maven 镜像和私服设置。含私有依赖时请保持关闭。</p>
@@ -155,11 +155,11 @@
 </form></section></article>
 <article id="pack"><section><div class="row"><div class="grow"><small>跨平台桌面安装包</small><h2 id="packName"></h2></div><button class="textBtn" data-go="projects">修改设置…</button></div>
 <dl class="flow"><div><dt>初始化脚本</dt><dd id="scanState"></dd></div><div><dt>构建依赖</dt><dd id="buildState"></dd></div></dl>
-<div class="packOptions"><div><label><input type="checkbox" id="sign" disabled>签名启动器和安装包</label><p class="sub" id="signHint"></p></div>
+<div class="packOptions"><div><label><input type="checkbox" id="sign" disabled>签名 Windows 启动器和安装包</label><p class="sub" id="signHint"></p></div>
 <div><label><input type="checkbox" id="force">强制重新编译</label><p id="reuseInfo" class="sub"></p></div></div>
-<div id="kitBox"><span>运行库</span><div class="grow"><b id="kit"></b><div id="estimate"></div><div id="space" role="status"></div></div></div>
-<div class="actions"><button id="publish" class="primary">构建并导出</button><button id="build">仅构建</button><button id="export">导出当前版本</button><button id="exportMacOS" hidden>导出 macOS 应用</button></div>
-<p class="sub" id="payload"></p><p class="sub">只打包初始演示数据，不含本机新增记录和上传文件。请检查源码和 SQL 中的敏感信息，仅供内部使用。</p>
+<div id="kitBox"><span>Windows x64</span><div class="grow"><b id="kit"></b><div id="estimate"></div><div id="space" role="status"></div></div></div>
+<div class="actions"><button id="publish" class="primary">构建并导出 EXE</button><button id="build">仅构建</button><button id="export">导出当前 EXE</button><button id="exportMacOS" hidden>导出 macOS 应用</button></div>
+<p class="sub" id="payload"></p><p class="sub" id="runtimeHint" hidden></p><p class="sub">工作台的运行数据和上传文件不会随包交付。请检查源码目录中的业务文件与 SQL，提前移除个人数据。</p>
 <div class="actions minor"><button id="report">打开构建报告</button><button id="defaults">切回内置版本</button></div>
 </section>
 <section id="auditBox"><div class="row"><h2>敏感信息检查</h2><div class="row"><button id="auditSource">预检源码</button><button id="auditBundle">检查当前构建</button></div></div>

@@ -38,6 +38,23 @@ const choiceKeys='Backend Module Frontend Jar DB Database SQL Cache API Entry Pr
 const engine=x=>x?.Adapt?.Framework||(x?.SpringBoot?'spring':'http')
 const engineLabel=x=>({spring:'Spring Boot',quarkus:'Quarkus',micronaut:'Micronaut',http:'Java HTTP',fastapi:'FastAPI',flask:'Flask',django:'Django',python:'Python HTTP',express:'Express',nestjs:'NestJS',nextjs:'Next.js',fastify:'Fastify',node:'Node.js HTTP'})[engine(x)]||engine(x)
 const runtime=x=>x?.Adapt?.Tool==='python'?'Python 3':x?.Adapt?.Tool==='node'?'Node.js':'Java '+(x?.Adapt?.Runtime||17)
+function recipientHint(kit,full,mac,platform){
+ if(!kit)return ''
+ const notes=[],tool=kit.Adapt?.Tool
+ if(tool==='python'||tool==='node'){
+ const native=kit.Findings?.find(f=>f.Code==='NATIVE_MODULES')
+ notes.push('接收电脑需安装 '+runtime(kit)+'。'+(native?.Message||'含原生依赖时，请在与接收电脑相同的系统和架构上构建。'))
+ if(tool==='node'&&kit.DBKind==='sqlite'&&kit.Scripts?.length)notes.push('导入 SQLite 需使用支持 node:sqlite 的 Node.js，或另装 Python 3、sqlite3。')
+ }else if(mac)notes.push(full?(platform==='darwin'?'Mac 包将内嵌当前架构的 Java 运行库。':'跨平台内嵌 Java 请用 pack -mac-jre 指定 Mac 运行库。'):'Mac 接收电脑需安装 '+runtime(kit)+'。如需内嵌，请在 Mac 上勾选完整运行库。')
+ if(mac){
+ const services=[]
+ if(kit.DBKind==='postgresql')services.push('Runcask 的 PostgreSQL 17 组件')
+ if(kit.Database&&!kit.DBKind)services.push('MySQL 8.4')
+ if(kit.Redis)services.push('Redis')
+ if(services.length)notes.push('Mac 接收电脑还需准备 '+services.join('、')+'。')
+ }
+ return notes.join(' ')
+}
 function steps(scan,online,central){
  const a=scan.Adapt
  const list=[]
@@ -93,7 +110,7 @@ function templatePreview(){
  const t=chosenTemplate();if(!t)return
  const c=t.Choices
  const pyFws=['fastapi','flask','django','python'],nodeFws=['express','nestjs','nextjs','fastify','node']
- const rtText=pyFws.includes(c.Framework)?'Python 3':nodeFws.includes(c.Framework)?'Node.js':c.JVM?'Java '+c.JVM:'自动选择 Java'
+ const rtText=pyFws.includes(c.Framework)?'Python 3':nodeFws.includes(c.Framework)?'Node.js':c.JVM?'Java '+c.JVM:'自动识别运行环境'
  text('templateInfo',[t.builtin?'内置':'我的模板',c.Framework||'自动识别框架',rtText,c.DB||'自动识别数据库',c.SQL?'SQL · '+c.SQL.split('\n').filter(Boolean).join(' → '):'',t.Full?'完整运行库':'按需精简'].filter(Boolean).join(' · '))
  for(const id of ['updateTemplate','deleteTemplate'])hide(id,!!t.builtin)
 }
@@ -155,13 +172,26 @@ async function changeTemplate(action){
 on('saveTemplate',()=>changeTemplate('addTemplate'))
 on('updateTemplate',()=>changeTemplate('replaceTemplate'))
 on('deleteTemplate',()=>changeTemplate('deleteTemplate'))
+// Source paths may be Windows or POSIX paths even in the same catalog.
+const leafName=path=>path.split(/[\\/]/).filter(Boolean).pop()||''
+function suggestedName(path){
+ const clean=leafName(path).normalize('NFC').replace(/[^\p{L}\p{N} _().-]+/gu,' ').replace(/^[^\p{L}\p{N}]+/u,'')
+ return Array.from(clean).slice(0,32).join('').replace(/[ .]+$/u,'')
+}
+let autoTitle='',autoJar=''
+function suggestTitle(path){
+ const field=$('appTitle')
+ if(!adding||(field.value&&field.value!==autoTitle))return
+ autoTitle=suggestedName(path);field.value=autoTitle
+}
 function edit(newItem=false,path=''){
  const p=active(current);if(!p)return
  adding=newItem;dirty=false
  $('templates').open=newItem;$('templateName').value=''
  text('formTitle',adding?'添加项目':'项目设置');text('formTag',adding?'独立数据':p.ID)
  text('save',adding?'添加并切换':'保存设置')
- $('appTitle').value=adding?path.split('/').filter(Boolean).pop()||'':p.Title
+ autoTitle=adding?suggestedName(path):'';autoJar=''
+ $('appTitle').value=adding?autoTitle:p.Title
  $('version').value=adding?'1.0.0':p.Version
  $('source').value=adding?path:p.Source
  $('icon').value=adding?'':p.Icon||''
@@ -178,13 +208,16 @@ syncQueue();hide('formError',true)
 function pickArchive(jar){
  $('Jar').value=jar;$('Backend').value='';$('Module').value=''
  $('adapter').open=true
- if(adding)$('appTitle').value=jar.replace(/\.(jar|war)$/i,'').slice(0,32)
+ autoJar=jar;suggestTitle(jar.replace(/\.(jar|war)$/i,''));previewBrand()
  dirty=true;syncQueue()
 }
 function setFolder(path,jar=''){
  $('source').value=path;dirty=true;syncQueue()
  if(jar)pickArchive(jar)
- else if(adding&&!$('appTitle').value)$('appTitle').value=path.split('/').filter(Boolean).pop()||''
+ else {
+ if(autoJar&&$('Jar').value===autoJar)$('Jar').value=''
+ autoJar='';suggestTitle(path);previewBrand()
+ }
 }
 async function discard(){return !dirty||await ask('放弃未保存的修改？','已保存的项目设置保持不变。')}
 window.importFolder=async (path,jar="")=>{
@@ -440,7 +473,7 @@ function render(x){
  text('buildState',p.Online?'允许下载缺失依赖':'离线 · 使用本机缓存')
  const kit=x.NeedsBuild?scan:rt
  const isPoly=kit?.Adapt?.Tool==='python'||kit?.Adapt?.Tool==='node'
- text('kit',!kit||x.NeedsBuild&&!ok?'请先检查识别结果。':(p.Full?'完整运行库':'按需精简')+'　'+[runtime(kit),kit.DBKind?dbLabel(kit)+(isPoly?'':kit.DBKind==='postgresql'?' 服务与 JDBC':' JDBC'):'',p.Full?'MySQL 8.4':kit.Database&&!kit.DBKind?'MySQL 8.4 精简版':'',p.Full||kit.Redis?'Garnet + .NET':''].filter(Boolean).join('  +  '))
+ text('kit',!kit||x.NeedsBuild&&!ok?'请先检查识别结果。':(p.Full?'完整运行库':'按需精简')+'　'+[isPoly?runtime(kit)+'（需另装）':runtime(kit),kit.DBKind?dbLabel(kit)+(isPoly?'':kit.DBKind==='postgresql'?' 服务与 JDBC':' JDBC'):'',p.Full?'MySQL 8.4':kit.Database&&!kit.DBKind?'MySQL 8.4 精简版':'',p.Full||kit.Redis?'Garnet + .NET':''].filter(Boolean).join('  +  '))
  const size=x.Estimate
  const mb=n=>(n/1000000).toFixed(1)+' MB'
  text('estimate',!kit||x.NeedsBuild&&!ok||!size?'':size.Missing?.length?'组件缺失或无法读取 · '+size.Missing.join('、'):(size.HasBundle?'压缩前预计约 ':'启动器和运行库约 ')+mb(size.Bytes)+(size.HasBundle?'':'，应用大小待构建')+(size.Saved>0?'　相比完整运行库节省约 '+mb(size.Saved):''))
@@ -450,6 +483,8 @@ function render(x){
  $('space').classList.toggle('err',!!low)
  text('payload','当前版本为 '+shortName(p)+(x.NeedsBuild?'，请先构建。':'。导出当前版本使用已保存的构建。修改源码或 SQL 后请重新构建。'))
  $('export').disabled=x.Busy||x.NeedsBuild||!!size?.Missing?.length||!!low
+ const hint=recipientHint(kit,p.Full,x.CanExportMacOS,x.Platform)
+ text('runtimeHint',hint);hide('runtimeHint',!hint)
  hide('exportMacOS',!x.CanExportMacOS)
  $('exportMacOS').disabled=x.Busy||x.NeedsBuild
  $('build').disabled=x.Busy||!ok
@@ -537,7 +572,7 @@ function api(Action='',ID='',extra={}){
  })
  return queue
 }
-for(const id of ['folder','show','start','stop','backup','export','report','refresh','scan','choose'])on(id,()=>api(id))
+for(const id of ['folder','show','start','stop','backup','report','refresh','scan','choose'])on(id,()=>api(id))
 on('export',()=>{if(dirty){tab('projects');toast('请先保存或取消项目设置');return}api('export','',{Sign:$('sign').checked})})
 on('exportMacOS',()=>{if(dirty){tab('projects');toast('请先保存或取消项目设置');return}api('exportMacOS')})
 window.assignFolder=setFolder
@@ -656,7 +691,7 @@ function syncQueue(){
  const move=delta=>{const copy=paths.slice();copy.splice(i,1);copy.splice(i+delta,0,path);apply(copy)}
  controls.append(btn('上移',()=>move(-1),i===0),btn('下移',()=>move(1),i===paths.length-1),btn('移除',()=>apply(paths.filter((_,j)=>i!==j))))
  for(const b of controls.children)b.type='button'
- line('queueList',(i+1)+' · '+path.split('/').pop(),path,controls)
+ line('queueList',(i+1)+' · '+leafName(path),path,controls)
  })
 }
 on('clearSQL',()=>{$('SQL').value='';dirty=true;syncQueue()})
@@ -689,8 +724,11 @@ async function preview(trial){
 on('previewSQL',()=>preview(false));on('trialSQL',()=>preview(true))
 $('editForm').oninput=e=>{
  if(e.target.closest('#templates'))return
+ if(e.target.id==='appTitle')autoTitle=''
+ if(e.target.id==='Jar')autoJar=''
  dirty=true;previewBrand();syncQueue()
 }
+$('source').addEventListener('change',()=>{suggestTitle($('source').value.trim());previewBrand()})
 async function saveProfile(){
  const body={Brand:branding(),Title:$('appTitle').value,Version:$('version').value,Source:$('source').value,Icon:$('icon').value,Online:$('online').checked,Full:$('full').checked,Central:$('central').checked,Choices:choices()}
  if(!await api(adding?'add':'save','',body))return false

@@ -86,14 +86,15 @@ func Home(v int, fallback string) string {
 	user, _ := os.UserHomeDir()
 	name := fmt.Sprintf("jdk%d", v)
 	paths := []string{}
-	if fallback != "" && runtime.GOOS == "windows" {
-		// Preserve installed desktop runtime/java when fallback explicitly matches.
+	if fallback != "" {
+		// Preserve a matching installed runtime/java before searching the host.
+		// The version-specific override above still takes precedence.
 		if st, e := os.Stat(Bin(fallback, "java")); e == nil && st.Mode().IsRegular() && Matches(fallback, v) {
 			return fallback
 		}
 	}
 	if v == 17 {
-		paths = append(paths, os.Getenv("P2A_JAVA"), fallback)
+		paths = append(paths, os.Getenv("P2A_JAVA"))
 	}
 	paths = append(paths, filepath.Join(Cache(), name), os.Getenv("JAVA_HOME"))
 	if runtime.GOOS == "windows" {
@@ -149,6 +150,11 @@ func Matches(dir string, v int) bool {
 	if e != nil {
 		return false
 	}
+	return ReleaseMatches(b, v)
+}
+
+// ReleaseMatches checks the Java version of an installed or archived runtime.
+func ReleaseMatches(b []byte, v int) bool {
 	for _, line := range strings.Split(string(b), "\n") {
 		if s, ok := strings.CutPrefix(line, "JAVA_VERSION="); ok {
 			s = strings.TrimPrefix(strings.Trim(strings.TrimSpace(s), "\""), "1.")

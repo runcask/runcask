@@ -39,6 +39,16 @@ func check(_ s:String){
 }
 waitReady()
 check("current.Welcome&&$('defaults').hidden")
+_ = js(#"edit(true);setFolder('C:\\项目\\校园集市\\');true"#)
+check("$('appTitle').value==='校园集市'")
+_ = js(#"setFolder('\\\\server\\share\\_Test+Demo.');true"#)
+check("$('appTitle').value==='Test Demo'")
+_ = js(#"setFolder('/Users/example/releases','My-Demo.war');true"#)
+check("$('appTitle').value==='My-Demo'&&$('Jar').value==='My-Demo.war'")
+_ = js(#"$('appTitle').value='我的应用';setFolder('/Users/example/src');true"#)
+check("$('appTitle').value==='我的应用'&&!$('Jar').value")
+check(#"leafName('C:\\sql\\01.sql')==='01.sql'&&suggestedName('a'.repeat(42)).length===32"#)
+_ = js("edit();true")
 _ = js("document.dispatchEvent(new KeyboardEvent('keydown',{key:'k',metaKey:true}));true")
 check("$('jump').open")
 _ = js("$('query').value='环境';$('query').dispatchEvent(new Event('input'));$('query').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));true")
@@ -63,6 +73,7 @@ for i in 2...5 {
  }
 }
 check("!$('guideNext').disabled")
+check("$('guideNext').innerText.includes('EXE') && !$('runtimeHint').hidden && $('runtimeHint').innerText.includes('Java 17')")
 _ = js("$('guideNext').click();true")
 check("$('confirm').open")
 _ = js("$('agree').click();true")
@@ -86,3 +97,45 @@ check("$('enter').href===current.URL+'/'")
 _ = js("$('stop').click();true")
 check("!current.Busy&&!current.URL")
 print("PASS wizard, SQL preview, keyboard, responsive layout, verification, Java service, stop")
+
+if CommandLine.arguments.contains("--polyglot") {
+ for (tool,label) in [("python","Python 3"),("node","Node.js")] {
+  _ = js("tab('home');$('newShortcut').click();true")
+  check("guideStep===1&&adding")
+  _ = js("setFolder(current.SampleDir.replace(/gradle-shop$/, '\(tool)-http'));$('Health').value='/health';true")
+  check("$('appTitle').value==='\(tool)-http'")
+  for i in 2...5 {
+   _ = js("$('guideNext').click();true")
+   check("guideStep===\(i)&&!moving&&!current.Busy")
+   if i==2 {check("$('guideResult').innerText.includes('\(label)')")}
+   if i==3 {
+    if tool=="python" {
+     _ = js("$('DB').value='sqlite';$('SQL').value='seeds/visits.sql';$('SQL').dispatchEvent(new Event('input',{bubbles:true}));$('trialSQL').click();true")
+     check("$('confirm').open")
+     _ = js("$('agree').click();true")
+     check("!checking&&!current.Busy&&$('sqlResult').innerText.includes('试导入成功')&&$('sqlResult').innerText.includes('visits')")
+    } else {
+     _ = js("$('DB').value='none';$('DB').dispatchEvent(new Event('input',{bubbles:true}));true")
+    }
+   }
+   for width in [390,1160] {
+    w.setFrameSize(NSSize(width:width,height:760));tick(0.1)
+    check("document.body.scrollWidth<=innerWidth")
+   }
+  }
+  check("!$('runtimeHint').hidden&&$('runtimeHint').innerText.includes('\(label)')&&!$('kit').innerText.includes('JDBC')")
+  _ = js("$('build').click();true")
+  check("$('confirm').open")
+  _ = js("$('agree').click();true")
+  check("!current.Busy&&!current.NeedsBuild&&!$('exportMacOS').disabled&&current.Runtime?.Adapt?.Tool==='\(tool)'")
+  _ = js("$('exportMacOS').click();true")
+  check("!current.Busy&&active(current).Exports?.[0]?.Name.endsWith('-macOS.zip')&&$('guideNext').innerText==='完成'")
+  _ = js("$('guideNext').click();$('verifyAll').click();true")
+  check("!guideStep&&!current.Busy&&$('checkSummary').innerText.includes('1 个通过')")
+  _ = js("tab('home');$('start').click();true")
+  check("!!current.URL&&$('enter').href===current.URL+'/'")
+  _ = js("$('stop').click();true")
+  check("!current.Busy&&!current.URL&&current.HasData")
+  print("PASS",tool,"wizard, Mac export, verification, start, stop")
+ }
+}

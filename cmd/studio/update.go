@@ -79,7 +79,7 @@ func (s *studio) initUpdates() {
 		} else {
 			v.Name = "Mac 工作台"
 			v.Current = update.Version
-			v.Available = update.IsDistribution(s.base)
+			v.Available = runtime.GOOS == "darwin" && update.IsDistribution(s.base)
 		}
 	} else {
 		p, e := release.InstalledProduct(s.base)
@@ -89,7 +89,11 @@ func (s *studio) initUpdates() {
 		u.id = p.ID
 		v.Name = p.Title
 		v.Current = p.Version
-		v.Available = true
+		v.Available = runtime.GOOS == "windows"
+		if !v.Available {
+			v.Status = "此应用请退出后手动替换新版 .app，保留相同项目标识即可继续使用原有数据。"
+			return
+		}
 	}
 	if !v.Available {
 		if runtime.GOOS == "windows" {
@@ -383,6 +387,9 @@ func (s *studio) finishUpdates() {
 		if e := spawnUpdateHelper(u.dir, d); e != nil {
 			writeUpdate(u.dir, "result.json", "无法启动更新助手，保留原版本")
 		}
+		return
+	}
+	if s.v.Mode != "builder" || runtime.GOOS != "darwin" {
 		return
 	}
 	err := update.ApplyMac(context.Background(), s.base, u.dir, src, d, s.v.Updates.Current)

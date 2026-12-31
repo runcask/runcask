@@ -137,7 +137,7 @@ func (s *studio) checksFor(compiling bool) []check {
 		result = append(result, check{"构建", "JDBC " + scan.DBKind, msg, err == nil, corrupt})
 	}
 	for _, name := range tools {
-		binary := name
+		binary := jvm.ResolveTool(name)
 		if name == "gradle" {
 			binary = jvm.Gradle(scan.JVM())
 			if scan.JVM() >= 25 {
@@ -187,9 +187,6 @@ func (s *studio) checksFor(compiling bool) []check {
 	if rt.PostgreSQL() {
 		pgHome := filepath.Join(jvm.Portable(), "pg17")
 		pgBins := []string{"initdb", "postgres", "pg_ctl"}
-		if !rt.IsJava() {
-			pgBins = append(pgBins, "psql")
-		}
 		for _, exe := range pgBins {
 			files = append(files, check{"运行", "PostgreSQL 17", jvm.Bin(pgHome, exe), false, false})
 		}
@@ -350,7 +347,7 @@ func (s *studio) produceMode(ctx context.Context, action, id string, sign bool) 
 		checks = s.checksFor(true)
 	}
 	s.Unlock()
-	if action != "export" && !ready {
+	if action != "export" && action != "exportMacOS" && !ready {
 		return errors.New("项目结构暂不支持，请查看源码检查结果")
 	}
 	if action == "scan" {
@@ -358,7 +355,7 @@ func (s *studio) produceMode(ctx context.Context, action, id string, sign bool) 
 		return nil
 	}
 	for _, v := range checks {
-		if !v.OK && ((v.Group == "构建" && compiling) || (v.Group == "导出" && action != "build")) {
+		if !v.OK && ((v.Group == "构建" && compiling) || (v.Group == "导出" && (action == "export" || action == "publish"))) {
 			return fmt.Errorf("缺少 %s，请在环境检查中查看路径", v.Label)
 		}
 	}
@@ -461,11 +458,11 @@ func (s *studio) produceMode(ctx context.Context, action, id string, sign bool) 
 		name := p.Title + "-" + p.Version + "-" + stamp + "-macOS.zip"
 		dest := filepath.Join(s.output, name)
 		jreDir := ""
-		if p.Full && runtime.GOOS == "darwin" {
-			if rt, err := build.ProjectAt(bundle); err == nil && rt.IsJava() {
-				if h := jvm.Home(rt.JVM(), s.cfg.JavaHome); jvm.Matches(h, rt.JVM()) {
-					jreDir = h
-				}
+		if p.Full {
+			var err error
+			jreDir, err = release.MacJavaHome(bundle, s.cfg.JavaHome)
+			if err != nil {
+				return err
 			}
 		}
 		if e := release.PublishMacOS(ctx, filepath.Join(s.base, "bin"), bundle, dest, p.Product, p.Icon, jreDir, func(step int, label string) { s.progress(offset+step, label) }); e != nil {

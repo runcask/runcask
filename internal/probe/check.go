@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runcask/internal/build"
 	"regexp"
+	"runcask/internal/build"
 	"runtime"
 	"strconv"
 	"strings"
@@ -189,7 +189,12 @@ func (i *instance) httpReady() bool {
 		path = health
 	}
 	client := http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	res, err := client.Get("http://" + local(i.web) + path)
+	req, err := http.NewRequestWithContext(i.ctx, http.MethodGet, "http://"+local(i.web)+path, nil)
+	if err != nil {
+		return false
+	}
+	req.Header.Set("X-Runcask-Probe", "ready")
+	res, err := client.Do(req)
 	if err != nil {
 		return false
 	}

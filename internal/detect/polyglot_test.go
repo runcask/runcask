@@ -200,3 +200,151 @@ func TestServicesRejectNonJava(t *testing.T) {
 		t.Fatal("expected runcask.json with Python auxiliary service to fail scan")
 	}
 }
+
+func TestPolyglotEntrypointSelection(t *testing.T) {
+	for _, tc := range []struct {
+		name, filename, contents, pkg string
+		choices                       Choices
+		tool, start, arg              string
+	}{
+		{"main-path", "lib/http.mjs", "", "{\"main\":\"./lib/http.mjs\"}", Choices{}, "node", "lib/http.mjs", "lib/http.mjs"},
+		{"start-path", "api/listen.cjs", "", "{\"scripts\":{\"start\":\"node ./api/listen.cjs\"}}", Choices{}, "node", "api/listen.cjs", "api/listen.cjs"},
+		{"npm-default", "server.js", "", "{\"main\":\"index.js\"}", Choices{}, "node", "server.js", "server.js"},
+		{"prebuilt", "dist/main.js", "", "{}", Choices{}, "node", "dist/main.js", "dist/main.js"},
+		{"node-override", "custom.js", "", "{}", Choices{Module: "custom.js"}, "node", "custom.js", "custom.js"},
+		{"python-override", "run.py", "print('ok')", "", Choices{Module: "run.py"}, "python", "run.py", "run.py"},
+		{"node-build", "index.js", "", "{\"scripts\":{\"build\":\"node build.js\"}}", Choices{}, "node", "index.js", "index.js"},
+		{"django", "manage.py", "import django", "", Choices{}, "python", "manage.py", "manage.py"},
+		{"flask-guard", "server.py", "from flask import Flask\napi = Flask(__name__)\nif __name__ == '__main__':\n api.run()\n", "", Choices{}, "python", "server.py", "-m"},
+		{"fastapi-guard", "main.py", "from fastapi import FastAPI\nweb = FastAPI()\nif __name__ == '__main__':\n import uvicorn\n uvicorn.run(web)\n", "", Choices{}, "python", "main:web", "-m"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFile(t, dir, tc.filename, tc.contents)
+			if tc.pkg != "" {
+				writeFile(t, dir, "package.json", tc.pkg)
+			}
+			if tc.name == "django" {
+				writeFile(t, dir, "app.py", "import django")
+			}
+			p := Inspect(dir, tc.choices)
+			if !p.Ready() {
+				t.Fatalf("not ready: %+v", p.Findings)
+			}
+			a := p.Adapt
+			if a.Tool != tc.tool || a.StartFile != tc.start || len(a.StartArgs) == 0 || a.StartArgs[0] != tc.arg {
+				t.Fatalf("%s start %s %v", a.Tool, a.StartFile, a.StartArgs)
+			}
+			if tc.name == "node-build" && a.NodeManager != "npm" {
+				t.Fatal("build script requires a package manager")
+			}
+			if err := ValidatePolyglotStart(a.Tool, a.Framework, a.StartFile, a.StartArgs); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// A local variable created inside a factory cannot be imported as module:app.
+func TestPythonImportTargets(t *testing.T) {
+	for _, tc := range []struct{ name, src, fw, target, db string }{
+		{"factory", "from flask import Flask\ndef create_app():\n    app = Flask(__name__)\n    return app\n", "flask", "app", ""},
+		{"qualified", "import flask\nsite = flask.Flask(__name__)\n", "flask", "app:site", ""},
+		{"asgi", "import fastapi\nservice = fastapi.FastAPI()\n", "fastapi", "app:service", ""},
+		{"pg8000", "from flask import Flask\nimport pg8000.dbapi\nsite = Flask(__name__)\n", "flask", "app:site", "postgresql"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := t.TempDir()
+			writeFile(t, d, "app.py", tc.src)
+			p := Inspect(d, Choices{})
+			if p.Adapt == nil || p.Engine() != tc.fw || (tc.db != "" && p.DBKind != tc.db) {
+				t.Fatalf("unexpected plan %+v db=%q", p.Adapt, p.DBKind)
+			}
+			a := p.Adapt
+			if tc.fw == "flask" {
+				if len(a.StartArgs) < 4 || a.StartArgs[3] != tc.target {
+					t.Errorf("wrong Flask object %q", a.StartArgs)
+				}
+			} else if a.StartFile != tc.target {
+				t.Errorf("wrong ASGI object %s", a.StartFile)
+			}
+		})
+	}
+}
+
+func TestMixedWebServers(t *testing.T) {
+	for _, tc := range []struct{ tool, entry, code, start string }{
+		{"node", "server.js", "require('node:http')", "node ./server.js"},
+		{"python", "server.py", "from http.server import HTTPServer", "vite"},
+	} {
+		t.Run(tc.tool, func(t *testing.T) {
+			root := t.TempDir()
+			writeFile(t, root, tc.entry, tc.code)
+			writeFile(t, root, "package.json", `{"scripts":{"start":"`+tc.start+`","build":"vite build"},"devDependencies":{"vite":"1.0.0"}}`)
+			writeFile(t, root, "package-lock.json", "{}")
+			p := Inspect(root, Choices{})
+			if !p.Ready() || p.Adapt == nil || p.Adapt.Tool != tc.tool || p.Adapt.StartFile != tc.entry {
+				t.Fatalf("cannot find HTTP server: %+v %+v", p.Adapt, p.Findings)
+			}
+		})
+	}
+}
+
+func TestRejectInconsistentLaunch(t *testing.T) {
+	for _, tc := range []struct {
+		tool, fw, file string
+		args           []string
+	}{
+		{"python", "python", "-q", nil},
+		{"node", "node", "--version", []string{"--version"}},
+		{"python", "python", "server${PORT}.py", nil},
+		{"node", "node", ".", nil},
+		{"python", "fastapi", "main..app:service", []string{"-m", "uvicorn", "main..app:service", "--host", "127.0.0.1", "--port", "${PORT}"}},
+		{"python", "flask", "app.py", []string{"-m", "flask", "--app", "other:site", "run", "--host", "127.0.0.1", "--port", "${PORT}", "--no-reload"}},
+		{"python", "python", "app.py", []string{"app.py", "runserver", "127.0.0.1:${PORT}", "--noreload"}},
+		{"node", "express", "server.js", []string{"server.js", "start", "-H", "127.0.0.1", "-p", "${PORT}"}},
+	} {
+		if err := ValidatePolyglotStart(tc.tool, tc.fw, tc.file, tc.args); err == nil {
+			t.Errorf("accepted inconsistent %s start for %s", tc.fw, tc.file)
+		}
+	}
+}
+
+func TestNodePackageInstallSelection(t *testing.T) {
+	for _, field := range []string{"optionalDependencies", "peerDependencies"} {
+		dir := t.TempDir()
+		writeFile(t, dir, "package.json", `{"`+field+`":{"helper":"1.0.0"}}`)
+		writeFile(t, dir, "server.js", "")
+		p := Inspect(dir, Choices{})
+		if !p.Ready() || p.Adapt.NodeManager != "npm" {
+			t.Fatal(field, p.Findings)
+		}
+		writeFile(t, dir, "npm-shrinkwrap.json", "{}")
+		writeFile(t, dir, "package-lock.json", "{}")
+		p = Inspect(dir, Choices{})
+		if !p.Ready() || p.Adapt.NodeManager != "npm" {
+			t.Fatal(field, p.Findings)
+		}
+		for _, f := range p.Findings {
+			if f.Code == "NODE_LOCK" {
+				t.Fatal(f)
+			}
+		}
+		writeFile(t, dir, "yarn.lock", "")
+		if Inspect(dir, Choices{}).Ready() {
+			t.Fatal("ambiguous npm/yarn lockfiles accepted")
+		}
+	}
+}
+
+func TestNodeWorkspacesWithoutRootDependencies(t *testing.T) {
+	for _, body := range []string{`{"workspaces":["packages/*"]}`, `{"workspaces":{"packages":["packages/*"]}}`} {
+		root := t.TempDir()
+		writeFile(t, root, "server.js", "")
+		writeFile(t, root, "package.json", body)
+		p := Inspect(root, Choices{})
+		if !p.Ready() || p.Adapt.NodeManager != "npm" {
+			t.Fatal(body, p.Findings)
+		}
+	}
+}

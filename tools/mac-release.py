@@ -9,6 +9,8 @@ import shutil
 import subprocess
 import tempfile
 
+from release_examples import copy_examples
+
 BASE = Path(__file__).resolve().parent.parent
 
 
@@ -22,6 +24,7 @@ def create(destination, local, identity, profile, compat_154=False, lite=False):
     checksum = output.with_name(output.name + ".sha256")
     if output.suffix != ".zip" or output.exists() or checksum.exists():
         raise SystemExit("请指定未占用的 ZIP 文件名")
+    output.parent.mkdir(parents=True, exist_ok=True)
     if not local and not identity.startswith("Developer ID Application: "):
         raise SystemExit("正式构建需要 Developer ID Application 身份")
     if profile and local:
@@ -59,15 +62,7 @@ def create(destination, local, identity, profile, compat_154=False, lite=False):
             res_target = app / "Contents/Resources/windows-deps.sh"
             res_target.parent.mkdir(exist_ok=True, parents=True)
             shutil.copy2(dep_script, res_target)
-        for project in ["gradle-shop", "service-group", "python-http", "node-http"]:
-            for src in (BASE / "examples" / project).rglob("*"):
-                relative = src.relative_to(BASE)
-                if src.is_symlink() or not src.is_file() or src.suffix not in {".gradle", ".java", ".sql", ".json", ".py", ".js", ".txt"}:
-                    continue
-                if set(relative.parts).intersection({"build", ".gradle", "target", "node_modules", "__pycache__", ".venv", "venv"}):
-                    continue
-                (root / relative).parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(src, root / relative)
+        copy_examples(BASE, root)
         flags = ["--force", "--sign", "-" if local else identity]
         if not local:
             flags.extend(["--options", "runtime", "--timestamp"])

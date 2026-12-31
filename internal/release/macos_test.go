@@ -15,14 +15,14 @@ import (
 // minimalMachO64 builds a valid 64-bit arm64 Mach-O header accepted by debug/macho on every OS.
 func minimalMachO64() []byte {
 	var hdr [32]byte
-	binary.LittleEndian.PutUint32(hdr[0:4], 0xfeedfacf)  // MH_MAGIC_64
-	binary.LittleEndian.PutUint32(hdr[4:8], 0x0100000c)  // CPU_TYPE_ARM64
-	binary.LittleEndian.PutUint32(hdr[8:12], 0)          // CPU_SUBTYPE_ARM64_ALL
-	binary.LittleEndian.PutUint32(hdr[12:16], 2)         // MH_EXECUTE
-	binary.LittleEndian.PutUint32(hdr[16:20], 0)         // ncmds
-	binary.LittleEndian.PutUint32(hdr[20:24], 0)         // sizeofcmds
-	binary.LittleEndian.PutUint32(hdr[24:28], 0)         // flags
-	binary.LittleEndian.PutUint32(hdr[28:32], 0)         // reserved
+	binary.LittleEndian.PutUint32(hdr[0:4], 0xfeedfacf) // MH_MAGIC_64
+	binary.LittleEndian.PutUint32(hdr[4:8], 0x0100000c) // CPU_TYPE_ARM64
+	binary.LittleEndian.PutUint32(hdr[8:12], 0)         // CPU_SUBTYPE_ARM64_ALL
+	binary.LittleEndian.PutUint32(hdr[12:16], 2)        // MH_EXECUTE
+	binary.LittleEndian.PutUint32(hdr[16:20], 0)        // ncmds
+	binary.LittleEndian.PutUint32(hdr[20:24], 0)        // sizeofcmds
+	binary.LittleEndian.PutUint32(hdr[24:28], 0)        // flags
+	binary.LittleEndian.PutUint32(hdr[28:32], 0)        // reserved
 	return hdr[:]
 }
 
@@ -69,7 +69,7 @@ func writeTestMacBundle(t *testing.T, dir string) {
 	rep := build.Report{
 		Project: detect.Project{
 			Version: detect.Version,
-			Adapt:   &detect.Plan{Tool: "jar", Framework: "http", Runtime: 17},
+			Adapt:   &detect.Plan{Tool: "jar", Framework: "http", Runtime: 17, Entry: "/"},
 		},
 		Files: []build.Entry{{Path: "app.jar", Bytes: st.Size(), SHA256: jarSum}},
 	}
@@ -99,13 +99,22 @@ func TestPublishMacOSBundleAndVerify(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(jreDir, "Contents", "Home", "bin"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(jreDir, "Contents", "Home", "bin", "java"), []byte("#!/bin/sh\n"), 0700); err != nil {
+	if err := os.WriteFile(filepath.Join(jreDir, "Contents", "Home", "bin", "java"), minimalMachO64(), 0700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(jreDir, "Contents", "Home", "release"), []byte("JAVA_VERSION=\"17\"\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 
+	for _, name := range []string{"lib/server/libjvm.dylib", "lib/modules"} {
+		file := filepath.Join(jreDir, "Contents", "Home", filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte("fixture"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	outDir := t.TempDir()
 	dest := filepath.Join(outDir, "Demo-1.7.0-macOS.zip")
 	prod := Product{
@@ -114,6 +123,15 @@ func TestPublishMacOSBundleAndVerify(t *testing.T) {
 		Version: "1.7.0",
 	}
 
+	for _, root := range []string{bundleDir, jreDir} {
+		nested := filepath.Join(root, "out", "nested.zip")
+		if err := PublishMacOS(t.Context(), binDir, bundleDir, nested, prod, "", jreDir, nil); err == nil {
+			t.Fatal("accepted export inside its input")
+		}
+		if _, err := os.Lstat(filepath.Dir(nested)); !os.IsNotExist(err) {
+			t.Fatal("created output inside input", err)
+		}
+	}
 	if err := PublishMacOS(t.Context(), binDir, bundleDir, dest, prod, "", jreDir, nil); err != nil {
 		t.Fatalf("PublishMacOS failed: %v", err)
 	}
@@ -153,5 +171,151 @@ func TestPublishMacOSBundleAndVerify(t *testing.T) {
 	// Refuses to overwrite existing archive.
 	if err := PublishMacOS(t.Context(), binDir, bundleDir, dest, prod, "", "", nil); err == nil {
 		t.Fatal("PublishMacOS overwrote existing archive")
+	}
+}
+
+func TestMacRejectsStaleOrIncompletePayload(t *testing.T) {
+	dir := t.TempDir()
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "studio"), minimalMachO64(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	writeTestMacBundle(t, dir)
+	product := Product{ID: "p-0123456789abcdef", Title: "Demo", Version: "2.0.1"}
+	dest := filepath.Join(t.TempDir(), "Demo-macOS.zip")
+	if err := PublishMacOS(t.Context(), bin, dir, dest, product, "", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	src, err := zip.OpenReader(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer src.Close()
+	for _, mode := range []string{"missing", "changed", "same-size", "duplicate", "extra", "malformed-manifest", "nested-root"} {
+		t.Run(mode, func(t *testing.T) {
+			bad := filepath.Join(t.TempDir(), "invalid.zip")
+			f, err := os.Create(bad)
+			if err != nil {
+				t.Fatal(err)
+			}
+			zw := zip.NewWriter(f)
+			for _, item := range src.File {
+				if mode == "nested-root" {
+					itemCopy := *item
+					itemCopy.Name = "nested/" + item.Name
+					item = &itemCopy
+				}
+				jar := strings.HasSuffix(item.Name, "/app/app.jar")
+				if jar && mode == "missing" {
+					continue
+				}
+				if jar && mode == "same-size" {
+					w, err := zw.Create(item.Name)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if _, err = w.Write(make([]byte, int(item.UncompressedSize64))); err != nil {
+						t.Fatal(err)
+					}
+					continue
+				}
+				if (jar && mode == "changed") || (mode == "malformed-manifest" && strings.HasSuffix(item.Name, "/app/manifest.json")) {
+					w, err := zw.Create(item.Name)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if _, err = w.Write([]byte("{\"Project\":")); err != nil {
+						t.Fatal(err)
+					}
+					continue
+				}
+				if err := zw.Copy(item); err != nil {
+					t.Fatal(err)
+				}
+				if jar && mode == "duplicate" {
+					if err := zw.Copy(item); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if mode == "extra" {
+				if _, err := zw.Create("Demo.app/Contents/Resources/app/extra.txt"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := zw.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if err := VerifyMacOSPackage(t.Context(), bad); err == nil {
+				t.Fatal("accepted incomplete or inconsistent application")
+			}
+		})
+	}
+	if err := os.WriteFile(filepath.Join(dir, "extra.txt"), []byte("untracked"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(t.TempDir(), "stale.zip")
+	if err := PublishMacOS(t.Context(), bin, dir, out, product, "", "", nil); err == nil {
+		t.Fatal("exported an untracked payload")
+	}
+	for _, name := range []string{out, out + ".sha256"} {
+		if _, err := os.Stat(name); !os.IsNotExist(err) {
+			t.Fatal("published failed export", name)
+		}
+	}
+}
+
+func TestMacFullJavaRequiresRuntime(t *testing.T) {
+	bundle := t.TempDir()
+	writeTestMacBundle(t, bundle)
+	t.Setenv("P2A_JAVA17", t.TempDir())
+	if _, err := MacJavaHome(bundle, ""); err == nil {
+		t.Fatal("a full export silently dropped Java")
+	}
+}
+
+func TestMacInvalidJRE(t *testing.T) {
+	bundle := t.TempDir()
+	writeTestMacBundle(t, bundle)
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "studio"), minimalMachO64(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"wrong-java", "wrong-platform", "library", "wrong-cpu", "missing-libs"} {
+		t.Run(mode, func(t *testing.T) {
+			home := t.TempDir()
+			if err := os.Mkdir(filepath.Join(home, "bin"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			java, version := minimalMachO64(), "17"
+			switch mode {
+			case "wrong-java":
+				version = "21"
+			case "library":
+				binary.LittleEndian.PutUint32(java[12:16], 6)
+			case "wrong-platform":
+				java = []byte("invalid")
+			case "wrong-cpu":
+				binary.LittleEndian.PutUint32(java[4:8], 0x01000007)
+			}
+			if err := os.WriteFile(filepath.Join(home, "bin", "java"), java, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(home, "release"), []byte("JAVA_VERSION="+version), 0600); err != nil {
+				t.Fatal(err)
+			}
+			dest := filepath.Join(t.TempDir(), "out.zip")
+			product := Product{ID: "p-0123456789abcdef", Title: "Demo", Version: "2.0.1"}
+			err := PublishMacOS(t.Context(), bin, bundle, dest, product, "", home, nil)
+			if err == nil || mode == "wrong-cpu" && !strings.Contains(err.Error(), "架构") {
+				t.Fatal("accepted or misclassified invalid JRE", err)
+			}
+			if _, err := os.Stat(dest); !os.IsNotExist(err) {
+				t.Fatal("invalid JRE published")
+			}
+		})
 	}
 }

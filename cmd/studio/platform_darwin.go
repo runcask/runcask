@@ -26,7 +26,7 @@ func builderDataRoot() string {
 }
 
 func chooseFolder(ctx context.Context) (string, error) {
-	out, e := exec.CommandContext(ctx, "/usr/bin/osascript", "-e", `POSIX path of (choose folder with prompt "选择 Java 项目根目录或存放 JAR 的文件夹")`).Output()
+	out, e := exec.CommandContext(ctx, "/usr/bin/osascript", "-e", `POSIX path of (choose folder with prompt "选择 Java、Python、Node.js 项目根目录或存放 JAR、WAR 的文件夹")`).Output()
 	if e != nil {
 		return "", e
 	}

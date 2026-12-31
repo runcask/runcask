@@ -11,9 +11,9 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runcask/internal/detect"
 	"runcask/internal/stream"
-	"regexp"
 	"strings"
 )
 
@@ -62,7 +62,36 @@ func inSourceDir(rel string) bool {
 	parent := filepath.ToSlash(filepath.Dir(rel))
 	return parent == "src" || strings.HasPrefix(parent, "src/") || strings.Contains("/"+parent+"/", "/src/")
 }
+
+// Private package manager settings can be needed at build time but must not
+// travel with the application. SQLite sidecars can contain the latest writes.
+func privatePackageConfig(name string) bool {
+	name = strings.ToLower(name)
+	switch name {
+	case ".npmrc", ".yarnrc", ".yarnrc.yml", ".pnpmfile.cjs", ".pypirc", ".netrc", "_netrc", "pip.ini", "pip.conf", ".node_repl_history", ".python_history":
+		return true
+	}
+	return strings.HasPrefix(name, ".env") && name != ".env.example" && name != ".env.sample"
+}
+func localDatabaseFile(name string) bool {
+	name = strings.ToLower(name)
+	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
+		name = strings.TrimSuffix(name, suffix)
+	}
+	switch filepath.Ext(name) {
+	case ".sqlite", ".sqlite3", ".db", ".db3":
+		return true
+	}
+	return false
+}
+
 func copyTree(ctx context.Context, src, dst string, source bool) error {
+	return copyTreeForEntry(ctx, src, dst, source, "", false)
+}
+
+// A backend without a build step can intentionally run dist/main.js or
+// build/server.js. Preserve that output tree, including its sibling imports.
+func copyTreeForEntry(ctx context.Context, src, dst string, source bool, entry string, node bool) error {
 	return filepath.WalkDir(src, func(f string, d fs.DirEntry, err error) error {
 		if e := ctx.Err(); e != nil {
 			return e
@@ -88,7 +117,15 @@ func copyTree(ctx context.Context, src, dst string, source bool) error {
 					return fmt.Errorf("产物含不应交付的目录 %s", rel)
 				}
 			case "build", "target", "dist", "logs":
-				if source && !inSourceDir(rel) {
+				if source && rel != "." && !inSourceDir(rel) && !strings.HasPrefix(entry, filepath.ToSlash(rel)+"/") {
+					// A local package may publish only its compiled entrypoints.
+					// Preserve these in nested packages, never the root's stale output.
+					if node && filepath.Dir(rel) != "." && (name == "dist" || name == "build") {
+						info, statErr := os.Lstat(filepath.Join(filepath.Dir(f), "package.json"))
+						if statErr == nil && info.Mode().IsRegular() {
+							return nil
+						}
+					}
 					return filepath.SkipDir
 				}
 			}
@@ -103,10 +140,10 @@ func copyTree(ctx context.Context, src, dst string, source bool) error {
 		if !source {
 			base := strings.ToLower(name)
 			switch strings.ToLower(filepath.Ext(name)) {
-			case ".java", ".kt", ".jar", ".war", ".class", ".sql", ".p12", ".pem", ".key", ".jks", ".properties", ".gradle", ".kts":
+			case ".java", ".kt", ".jar", ".war", ".class", ".sql", ".p12", ".pem", ".key", ".jks", ".properties", ".gradle", ".kts", ".py", ".pyc", ".pyo", ".pfx", ".keystore":
 				return fmt.Errorf("WEB_PRIVATE 静态页面包含源码、数据库或配置文件 %s，请改选编译后的前端目录", rel)
 			}
-			if base == "pom.xml" || base == ".npmrc" || base == "application.yml" || base == "application.yaml" {
+			if privatePackageConfig(base) || localDatabaseFile(base) || base == "pom.xml" || base == "application.yml" || base == "application.yaml" {
 				return fmt.Errorf("WEB_PRIVATE 不能交付 %s", rel)
 			}
 		}

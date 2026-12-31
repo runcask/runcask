@@ -20,10 +20,16 @@ function nextVisit() {
 }
 
 const server = http.createServer((req, res) => {
-  if (req.url === '/health') {
+  const route = req.url.split('?', 1)[0];
+  if (route === '/health' || req.headers['x-runcask-probe'] === 'ready') {
     const body = JSON.stringify({ status: 'ok', runtime: 'node' });
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(body);
+    return;
+  }
+  if (route !== '/' || req.method !== 'GET') {
+    res.writeHead(route !== '/' ? 404 : 405);
+    res.end();
     return;
   }
   const count = nextVisit();
@@ -32,9 +38,9 @@ const server = http.createServer((req, res) => {
 <body style="font-family:system-ui,sans-serif;max-width:520px;margin:64px auto;line-height:1.6">
 <h1>Runcask Node.js HTTP 示例</h1>
 <p>当前累计访问次数：<strong>${count}</strong></p>
-<p>数据目录：<code>${dataDir || '内存模式'}</code></p>
+<p>${dataDir ? '访问次数已保存到本机' : '未启用持久化'}</p>
 </body></html>`;
-  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(html);
 });
 

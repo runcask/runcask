@@ -169,6 +169,8 @@
       "jre21.zip",
       "jre25.zip",
       "postgresql-jdbc",
+      "pg17-macos",
+      "pg17-macos-intel",
       "pg17-windows-jar",
       "pg17-windows.txz",
       "gradle",

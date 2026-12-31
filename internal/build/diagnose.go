@@ -8,8 +8,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runcask/internal/disk"
 	"regexp"
+	"runcask/internal/disk"
 	"strings"
 	"sync"
 )
@@ -30,12 +30,22 @@ var rules = []rule{
 	{"401 unauthorized|status code: 401|status code: 403|e401|e403|return code is: 401", "AUTH", "仓库拒绝访问", "检查本机 Maven、Gradle 或 npm 的私有仓库权限。"},
 	{"offline mode|enotcached|cache mode is 'only-if-cached'|no cached version|not available for offline", "CACHE", "离线缓存中缺少依赖", "勾选项目设置中的允许下载缺失依赖，保存后重新构建。"},
 	{"econnreset|etimedout|unknownhostexception|unknown host|enotfound|connect timed out|connection refused|name or service not known", "NETWORK", "无法连接依赖仓库", "检查网络、代理和镜像地址后重试。"},
-	{"npm ci can only install|in sync|existing package-lock|missing: .* from lock file", "LOCK", "npm 锁文件与依赖清单不一致", "在源工程核对 package-lock.json 与 package.json，更新锁文件后重建。"},
-	{"eresolve|unable to resolve dependency tree|peer dependency conflict", "PEER", "前端依赖版本冲突", "检查 package.json 中相关插件与框架的版本范围。"},
+	{"could not find a version that satisfies the requirement|no matching distribution found|requires a different python|is not a supported wheel", "PYTHON_DEP", "找不到与当前 Python 匹配的依赖", "核对 Python 版本、系统架构和 requirements.txt。离线安装请用 PIP_FIND_LINKS 指向匹配的 wheel 目录。"},
+	{"no module named pip|no module named 'pip'", "PIP", "当前 Python 缺少 pip", "请使用带 pip 的 Python 3，或用 RUNCASK_PYTHON 指定该解释器。"},
+	{"npm ci can only install|in sync|existing package-lock|missing: .* from lock file|err_pnpm_outdated_lockfile|frozen-lockfile|yn0028", "LOCK", "依赖清单与锁文件不一致", "用项目所选的包管理器核对 package.json 和锁文件，更新后再构建。"},
+	{"eresolve|unable to resolve dependency tree|peer dependency conflict", "PEER", "Node.js 依赖版本冲突", "检查 package.json 中相关插件与框架的版本范围。"},
 	{"heap out of memory|outofmemoryerror|java heap space", "MEMORY", "构建进程内存不足", "关闭占用内存的应用，检查 JVM 或 Node 的内存限制。"},
 	{"could not find task|task .* not found|unknown lifecycle phase|missing script:", "TASK", "项目缺少所选构建任务", "核对启动模块和框架选择，确认已配置相应打包插件。"},
 	{"compilation failure|cannot find symbol|compilation error|error ts|failed to compile|syntaxerror|error: package", "COMPILE", "源码编译出错", "检查当前模块的源码、导入和依赖，在开发环境查看对应编译器报错。"},
 	{"could not resolve|could not find artifact|non-resolvable parent|could not transfer artifact|could not download|e404", "DEPENDENCY", "无法解析项目依赖", "检查依赖坐标、父工程、镜像和仓库设置。"},
+}
+
+var scriptLaunchRules = []rule{
+	{"address already in use|eaddrinuse|only one usage of each socket address", "PORT", "服务端口已被占用", "检查应用是否读取 PORT，并监听工作台分配的本机地址和端口。"},
+	{"node_module_version|err_dlopen_failed|dll load failed|incompatible architecture|not a valid win32 application|invalid elf header|wrong architecture", "NATIVE", "原生依赖与运行环境不匹配或缺少动态库", "核对目标系统、处理器架构及解释器版本，在匹配的环境中安装依赖并重新构建。"},
+	{"modulenotfounderror|no module named|err_module_not_found|cannot find module|cannot find package|could not import module", "MODULE", "找不到启动模块或运行依赖", "检查入口路径。Python 请核对 requirements.txt，Node.js 请把运行依赖放入 dependencies，然后重新构建。"},
+	{"syntaxerror:|err_require_esm|err_unknown_file_extension", "SYNTAX", "解释器无法加载入口或依赖", "检查解释器版本、模块格式和构建脚本，确认入口指向编译后的可执行代码。"},
+	{"no such table:|table .* doesn't exist|relation .* does not exist|unknown column", "SCHEMA", "应用需要的数据表或字段不存在", "先备份数据，再核对数据库类型和初始化、升级脚本的顺序。"},
 }
 
 var launchRules = []rule{
@@ -321,11 +331,12 @@ func (s *diagSink) close() {
 
 // Compare only known signatures. Never retain raw command output in the report or API.
 type detector struct {
-	mu               sync.Mutex
-	launch, disabled bool
-	tail             string
-	best             int
-	sink             *diagSink
+	mu       sync.Mutex
+	patterns []rule
+	disabled bool
+	tail     string
+	best     int
+	sink     *diagSink
 }
 
 func (d *detector) Write(b []byte) (int, error) {
@@ -336,15 +347,12 @@ func (d *detector) Write(b []byte) (int, error) {
 		return n, nil
 	}
 	d.sink.write(b)
-	patterns := rules
-	if d.launch {
-		patterns = launchRules
-	}
+
 	for len(b) > 0 {
 		k := min(len(b), 16384)
 		s := d.tail + strings.ToLower(string(b[:k]))
 		b = b[k:]
-		for j, rule := range patterns {
+		for j, rule := range d.patterns {
 			if d.best != 0 && j+1 >= d.best {
 				break
 			}
@@ -368,7 +376,19 @@ func WatchStartup(cmd *exec.Cmd) func(error) error {
 
 // WatchStartupLog classifies startup output and optionally tees a bounded local 0600 log file.
 func WatchStartupLog(cmd *exec.Cmd, logPath string) func(error) error {
-	d := &detector{launch: true, sink: openDiagSink(logPath, "JAVA_START")}
+	return WatchRuntimeStartupLog(cmd, logPath, "JAVA")
+}
+
+// WatchRuntimeStartupLog only reports known error categories to the UI.
+func WatchRuntimeStartupLog(cmd *exec.Cmd, logPath, stage string) func(error) error {
+	patterns := launchRules
+	switch stage {
+	case "PYTHON", "NODE":
+		patterns = scriptLaunchRules
+	default:
+		stage = "JAVA"
+	}
+	d := &detector{patterns: patterns, sink: openDiagSink(logPath, stage+"_START")}
 	cmd.Stdout = d
 	cmd.Stderr = d
 	return func(err error) error {
@@ -381,11 +401,11 @@ func WatchStartupLog(cmd *exec.Cmd, logPath string) func(error) error {
 			return err
 		}
 		if d.best != 0 {
-			r := launchRules[d.best-1]
-			return &Diagnosis{"JAVA", r.code, r.why, r.fix}
+			r := d.patterns[d.best-1]
+			return &Diagnosis{stage, r.code, r.why, r.fix}
 		}
-		if strings.Contains(err.Error(), "JAVA_TIMEOUT") {
-			return &Diagnosis{"JAVA", "TIMEOUT", "等待 HTTP 服务响应超时", "检查入口路径、监听地址、本机端口和启动时所需的外部服务。"}
+		if strings.Contains(err.Error(), stage+"_TIMEOUT") {
+			return &Diagnosis{stage, "TIMEOUT", "等待 HTTP 服务响应超时", "检查入口路径、监听地址、本机端口和启动时所需的外部服务。"}
 		}
 		return err
 	}
@@ -396,7 +416,7 @@ func runCommand(ctx context.Context, cmd *exec.Cmd, stage string) error {
 func runCommandLog(ctx context.Context, cmd *exec.Cmd, stage, logPath string) error {
 	isolateBuild(cmd)
 	sink := openDiagSink(logPath, stage)
-	d := &detector{sink: sink}
+	d := &detector{patterns: rules, sink: sink}
 	cmd.Stdout = d
 	cmd.Stderr = d
 	err := cmd.Run()
@@ -413,9 +433,9 @@ func runCommandLog(ctx context.Context, cmd *exec.Cmd, stage, logPath string) er
 		return &Diagnosis{stage, "TOOL", "找不到构建工具", "打开环境检查，安装缺失的工具并检查 PATH。"}
 	}
 	if d.best != 0 {
-		r := rules[d.best-1]
+		r := d.patterns[d.best-1]
 		return &Diagnosis{stage, r.code, r.why, r.fix}
 	}
-	fix := map[string]string{"NPM_CI": "核对 npm 版本和锁文件。", "VITE": "检查前端构建脚本及输出路径。", "MAVEN": "检查 JDK、Maven 插件和启动模块。", "GRADLE": "核对 Gradle 版本、Wrapper 与构建任务。"}
+	fix := map[string]string{"PYTHON": "核对当前 Python、pip 与 requirements.txt，离线构建请检查本机 wheel 目录。", "NODE": "核对 Node.js 版本、包管理器、锁文件和 package.json 中的构建脚本。", "NPM_CI": "核对 npm 版本和锁文件。", "VITE": "检查前端构建脚本及输出路径。", "MAVEN": "检查 JDK、Maven 插件和启动模块。", "GRADLE": "核对 Gradle 版本、Wrapper 与构建任务。"}
 	return &Diagnosis{stage, "BUILD", "构建命令未成功完成", fix[stage]}
 }

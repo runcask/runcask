@@ -24,14 +24,19 @@ var requiredMacFiles = []string{
 	"bin/setup-stub.exe",
 	"tools/portable.sh",
 	"tools/java-runtimes.sh",
-	"Windows-C2C/deps/jre.zip",
-	"Windows-C2C/deps/mysql.zip",
-	"Windows-C2C/deps/dotnet.zip",
-	"Windows-C2C/deps/win-x64-based-readytorun.zip",
 	"PORTABLE.md",
 	"distribution.version",
 	"Runcask.app/Contents/Info.plist",
 	"Runcask.app/Contents/MacOS/Runcask",
+}
+
+// The offline installers ship all four archives. Lite fetches them separately,
+// so local downloads have no entries in its signed update package's receipt.
+var offlineMacFiles = []string{
+	"Windows-C2C/deps/jre.zip",
+	"Windows-C2C/deps/mysql.zip",
+	"Windows-C2C/deps/dotnet.zip",
+	"Windows-C2C/deps/win-x64-based-readytorun.zip",
 }
 
 func allowedMacPath(name string) bool {
@@ -65,6 +70,22 @@ func readMacReceipt(root string) (map[string]string, error) {
 		if hashes[req] == "" {
 			return nil, fmt.Errorf("工作台清单缺少核心文件 %s", req)
 		}
+	}
+	offline := false
+	for _, name := range offlineMacFiles {
+		if _, ok := hashes[name]; ok {
+			offline = true
+			break
+		}
+	}
+	if offline {
+		for _, name := range offlineMacFiles {
+			if hashes[name] == "" {
+				return nil, fmt.Errorf("离线工作台清单缺少组件 %s", name)
+			}
+		}
+	} else if hashes["tools/windows-deps.sh"] == "" {
+		return nil, errors.New("精简工作台清单缺少组件下载脚本")
 	}
 	return hashes, nil
 }

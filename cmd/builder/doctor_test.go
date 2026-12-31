@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -101,6 +102,27 @@ func TestDoctorCorruptJDBCAndPostgreSQLFixHints(t *testing.T) {
 		t.Fatalf("expected JDBC postgresql and pg17-windows.txz checks, got %+v", repPG.Checks)
 	}
 
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		checkPreview := func(rep doctorReport, corrupt bool) {
+			t.Helper()
+			for _, c := range rep.Checks {
+				if c.Name == "PostgreSQL 17" {
+					if c.OK || c.Fix != doctorDepsCmd("postgresql", corrupt) || (c.Detail != "") != corrupt {
+						t.Fatalf("preview diagnostics: %+v", c)
+					}
+					return
+				}
+			}
+			t.Fatal("missing PostgreSQL preview check")
+		}
+		checkPreview(repPG, false)
+		if err := os.Mkdir(filepath.Join(portable, "pg17"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		_, corrupt := captureDoctorJSON(t, []string{"-deps", deps, "-bin", binDir, "-framework", "http", "-db", "postgresql", proj})
+		checkPreview(corrupt, true)
+	}
+
 	// 3. Missing (not corrupt) SQLite JDBC driver must keep normal command without backup-corrupt flag.
 	_, repSQLite := captureDoctorJSON(t, []string{"-deps", deps, "-bin", binDir, "-framework", "http", "-db", "sqlite", proj})
 	for _, c := range repSQLite.Checks {
@@ -110,4 +132,29 @@ func TestDoctorCorruptJDBCAndPostgreSQLFixHints(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestDoctorHonorsNodeOverride(t *testing.T) {
+	node, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("RUNCASK_NODE", node)
+	t.Setenv("PATH", t.TempDir())
+	root := t.TempDir()
+	for name, body := range map[string]string{"package.json": "{}", "server.js": "console.log('fixture')"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, rep := captureDoctorJSON(t, []string{"-db", "none", root})
+	for _, check := range rep.Checks {
+		if check.Name == "node" {
+			if !check.OK || check.Path != node {
+				t.Fatalf("wrong interpreter: %+v", check)
+			}
+			return
+		}
+	}
+	t.Fatal("missing Node check")
 }

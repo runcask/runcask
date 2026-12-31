@@ -50,39 +50,39 @@ func init() {
 type view struct {
 	CatalogStamp, StudioVersion, SampleDir, Platform, CacheEngine string
 	Welcome, HasDemo                                              bool
-	Publication                                             *publication
-	PublicationError                                        string
-	CatalogRecovery                                         *catalogOffer
-	ReplicaFailed                                           bool
-	Updates                                                 updateView
-	BackupCheck                                             *probe.BackupCheck
-	RecoveryID                                              string
-	Interrupted                                             bool
-	CanSign, CanExportMacOS                                 bool
-	Brand                                                   release.Branding
-	Install                                                 []string
-	CorruptInstall                                          []string
-	Risk                                                    *audit.Report
-	RiskScope                                               string
-	ExportChecks                                            map[string]exportCheck
-	Orphans                                                 []orphan
-	RetireSnapshot                                          string
-	RetireCandidates                                        []retireTarget
-	CancelID                                                string
-	Estimate                                                packEstimate
-	Diagnosis                                               *build.Diagnosis
-	Runtime                                                 *detect.Project
-	Entry                                                   string
-	Book                                                    catalog
-	Version, DataDir, Hint, Task, Stage, Picked             string
-	Step, Total                                             int
-	Elapsed                                                 int64
-	Checks                                                  []check
-	Title, Source, Phase, URL, Message, Last, Mode, Payload string
-	NeedsBuild                                              bool
-	Scanned                                                 *detect.Project
-	History, Backups                                        []string
-	Busy, HasData, HasDiagLog                               bool
+	Publication                                                   *publication
+	PublicationError                                              string
+	CatalogRecovery                                               *catalogOffer
+	ReplicaFailed                                                 bool
+	Updates                                                       updateView
+	BackupCheck                                                   *probe.BackupCheck
+	RecoveryID                                                    string
+	Interrupted                                                   bool
+	CanSign, CanExportMacOS                                       bool
+	Brand                                                         release.Branding
+	Install                                                       []string
+	CorruptInstall                                                []string
+	Risk                                                          *audit.Report
+	RiskScope                                                     string
+	ExportChecks                                                  map[string]exportCheck
+	Orphans                                                       []orphan
+	RetireSnapshot                                                string
+	RetireCandidates                                              []retireTarget
+	CancelID                                                      string
+	Estimate                                                      packEstimate
+	Diagnosis                                                     *build.Diagnosis
+	Runtime                                                       *detect.Project
+	Entry                                                         string
+	Book                                                          catalog
+	Version, DataDir, Hint, Task, Stage, Picked                   string
+	Step, Total                                                   int
+	Elapsed                                                       int64
+	Checks                                                        []check
+	Title, Source, Phase, URL, Message, Last, Mode, Payload       string
+	NeedsBuild                                                    bool
+	Scanned                                                       *detect.Project
+	History, Backups                                              []string
+	Busy, HasData, HasDiagLog                                     bool
 }
 type studio struct {
 	catalogStamp  string
@@ -583,15 +583,10 @@ func main() {
 			if regular(filepath.Join(javaHome, "Contents", "Home", "bin", "java")) {
 				javaHome = filepath.Join(javaHome, "Contents", "Home")
 			}
-			if !regular(filepath.Join(javaHome, "bin", "java")) {
-				javaHome = jvm.Home(17, "")
-			}
-			s.cfg = probe.Config{Bundle: filepath.Join(base, "app"), JavaHome: javaHome}
+			s.cfg = probe.Config{Bundle: filepath.Join(base, "app"), MySQLHome: os.Getenv("P2A_MYSQL"), Cache: os.Getenv("P2A_REDIS")}
 			s.discover()
-			if rt, err := build.ProjectAt(s.cfg.Bundle); err == nil && rt.IsJava() && !jvm.Matches(s.cfg.JavaHome, rt.JVM()) {
-				if h := jvm.Home(rt.JVM(), ""); jvm.Matches(h, rt.JVM()) {
-					s.cfg.JavaHome = h
-				}
+			if rt, err := build.ProjectAt(s.cfg.Bundle); err == nil && rt.IsJava() {
+				s.cfg.JavaHome = jvm.Home(rt.JVM(), javaHome)
 			}
 		}
 		s.v.DataDir = s.root

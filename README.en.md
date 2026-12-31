@@ -10,7 +10,7 @@
   <b>English</b> | <a href="README.md">简体中文</a> | <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-> **Package local Java, Python, and Node.js backend/fullstack projects on macOS or Windows x64 into standalone Windows x64 `.exe` and macOS `.app.zip` desktop applications with local data persistence.**
+> **Package Java, Python and Node.js services for Windows x64 or macOS. Run them on the recipient’s computer with local data storage.**
 
 [![CI](https://github.com/runcask/runcask/actions/workflows/ci.yml/badge.svg)](https://github.com/runcask/runcask/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/badge/version-2.0.1-18181b.svg)](CHANGELOG.md)
@@ -19,7 +19,9 @@
 [![Target](https://img.shields.io/badge/Target-Windows%20x64%20%26%20macOS-0078d4.svg)](#quick-start)
 [![License](https://img.shields.io/badge/License-MIT-10695c.svg)](LICENSE)
 
-Runcask is a **zero-external-Go-dependency** (pure Go standard library) cross-platform packaging workbench and CLI suite. On either **macOS** or **Windows x64**, it scans, audits, builds, and packages **Java (Maven / Gradle / executable JAR & WAR), Python (FastAPI / Flask / Django / HTTP), and Node.js (Express / NestJS / Next.js / Fastify / HTTP)** projects—bundling only the required offline runtimes (JRE 8/17/21/25 for Java, MySQL 8.4 / PostgreSQL 17 / H2 / SQLite, Microsoft Garnet Redis-compatible cache)—into standalone **Windows x64 `.exe`** or **macOS `.app.zip`** desktop packages that run real services locally with zero cloud lock-in.
+Runcask is a desktop workbench and CLI for inspecting projects, building services, testing SQL imports and exporting Windows installers or macOS app archives. Its Go code uses only the standard library.
+
+**Receiver requirements** — Python and Node.js apps require a compatible interpreter on the recipient’s computer. Windows Java apps include a JRE. Mac Java apps use a local runtime by default or an embedded Mac JRE when requested. Mac database and cache services need local binaries. Check the OS, CPU and interpreter version when a build reports native modules.
 
 <p align="center">
   <img src="docs/screenshots/overview-light.png" alt="Runcask Light Mode" width="49%">
@@ -61,10 +63,10 @@ Runcask is a **zero-external-Go-dependency** (pure Go standard library) cross-pl
 
 ### Download Prebuilt Lite Workbench
 
-Download `Runcask-*-Windows-x64-Lite.zip` (~14 MB) or `Runcask-*-Mac-Lite.zip` (~29 MB) from [GitHub Releases](https://github.com/runcask/runcask/releases), verify the `.sha256` file, and launch:
+Download `Runcask-*-Windows-x64-Lite.zip` or `Runcask-*-Mac-Lite.zip` from [GitHub Releases](https://github.com/runcask/runcask/releases) and verify the matching SHA-256 checksum.
 
 - **Windows x64**: Unzip and double-click `Runcask-Studio.cmd` (or run `.\bin\runcask.exe deps all` to fetch offline runtimes).
-- **macOS**: Unzip, run `xattr -dr com.apple.quarantine ./Runcask` if Gatekeeper prompts on unsigned builds, and open `Runcask.app`.
+- **macOS** — Extract the complete folder and open `Runcask.app`. The original 1.6.0 full updater requires the offline archives and rejects Lite packages. When switching from an older installation to Lite, quit the workbench, extract the new version into a separate folder and keep your user data.
 
 ### Build from Source
 
@@ -88,6 +90,19 @@ open Runcask.app
 ```
 
 ---
+
+## Python and Node.js examples
+
+The portable workbench includes `python-http` and `node-http` alongside two Java examples. In the extracted directory on macOS, try the following commands. Use distinct output paths for repeated runs.
+
+```bash
+bin/runcask build -offline -db sqlite -sql seeds/visits.sql -health /health -out local/python examples/python-http
+bin/pack -target macos -bundle local/python -id p-707974686f6e3031 -title PyDemo -version 1.0.0 -dest local/exports/PyDemo.zip
+bin/runcask build -offline -db none -health /health -out local/node examples/node-http
+bin/pack -target windows -bundle local/node -id p-6e6f646564656d6f -title NodeDemo -version 1.0.0 -dest local/exports/NodeDemo.exe
+```
+
+Use `requirements.txt` for Python dependencies and an npm, pnpm or Yarn lockfile for Node. For a workspace, select the backend directory containing the server entry, lockfile and local packages. Keep linked packages inside that directory. Projects using `next start` need a `build` script that runs `next build`. Read `HOST` and `PORT` at startup. Store persistent files in `RUNCASK_DATA_DIR` and uploads in `RUNCASK_UPLOAD_DIR`. Use `SQLITE_PATH` for SQLite, `DATABASE_URL` for MySQL or PostgreSQL and `REDIS_URL` for the cache. Use a read-only health endpoint. Keep the application directory immutable.
 
 ## Roadmap
 
