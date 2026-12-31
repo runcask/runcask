@@ -914,12 +914,16 @@ func (p *Project) findSQL(root string, r *os.Root, o Choices, hints string) {
 		}
 	}
 	if o.DB == "h2" || o.DB == "sqlite" || o.DB == "postgresql" {
+		if !p.IsJava() && o.DB == "h2" {
+			p.fail("DATABASE", ".", "H2 仅支持 Java 项目，Python / Node.js 项目请改选 SQLite、MySQL、PostgreSQL 或不使用数据库")
+			return
+		}
 		if p.Adapt.C2C || strings.Contains(hints, "jdbc:mysql:") {
 			p.fail("DATABASE", ".", "不能自动转换 MySQL 数据库类型")
 			return
 		}
 		p.DBKind = o.DB
-		if o.DB == "h2" && p.JVM() < 17 {
+		if p.IsJava() && o.DB == "h2" && p.JVM() < 17 {
 			if o.JVM != "" {
 				p.fail("JDK", ".", "H2 需要 Java 17、21 或 25")
 			} else {
@@ -960,7 +964,7 @@ func (p *Project) findSQL(root string, r *os.Root, o Choices, hints string) {
 				destructive = true
 			}
 			if target := matchDBStmt(stmt, p.DBKind); target != "" {
-				if p.UsesJDBC() {
+				if p.UsesManagedSQL() {
 					p.fail("SQL_DB", v.Name, "当前数据库由工作台创建，请移除 USE 或 CREATE DATABASE")
 					return
 				}
@@ -978,7 +982,7 @@ func (p *Project) findSQL(root string, r *os.Root, o Choices, hints string) {
 	if len(files) > 0 && len(scripts) == 0 {
 		p.fail("SQL_IMPORT", ".", "没有可导入的 SQL 脚本")
 	}
-	if db == "" && (len(files) > 0 || p.UsesJDBC() || o.DB == "mysql" || strings.Contains(hints, "jdbc:mysql:")) {
+	if db == "" && (len(files) > 0 || p.UsesManagedSQL() || o.DB == "mysql" || strings.Contains(hints, "jdbc:mysql:")) {
 		db = "appdb"
 	}
 	if db != "" && !ValidDatabase(db) {

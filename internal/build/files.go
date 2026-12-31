@@ -80,7 +80,7 @@ func copyTree(ctx context.Context, src, dst string, source bool) error {
 		}
 		if d.IsDir() {
 			switch name {
-			case ".gradle", ".git", ".idea", "node_modules", ".venv", ".cache":
+			case ".gradle", ".git", ".idea", "node_modules", ".venv", "venv", ".cache", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".next", ".nuxt":
 				if source {
 					return filepath.SkipDir
 				}
@@ -94,7 +94,7 @@ func copyTree(ctx context.Context, src, dst string, source bool) error {
 			}
 			return nil
 		}
-		if name == ".DS_Store" || strings.HasPrefix(name, "._") {
+		if name == ".DS_Store" || strings.HasPrefix(name, "._") || (source && (strings.HasSuffix(name, ".pyc") || strings.HasSuffix(name, ".pyo"))) {
 			return nil
 		}
 		if source && strings.HasPrefix(name, ".env") && rel != ".env.production" {

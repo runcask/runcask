@@ -10,7 +10,7 @@ import (
 
 // Version is the compatible bundle schema, independent of the tool release.
 const Version = "0.1.0"
-const ToolVersion = "1.7.0"
+const ToolVersion = "2.0.0"
 
 type Finding struct{ Level, Code, File, Message string }
 type Project struct {
@@ -27,10 +27,16 @@ type Project struct {
 	Findings                                  []Finding
 }
 
-func (p Project) Embedded() bool   { return p.DBKind == "sqlite" || p.DBKind == "h2" }
-func (p Project) PostgreSQL() bool { return p.DBKind == "postgresql" }
-func (p Project) UsesJDBC() bool   { return p.Embedded() || p.PostgreSQL() }
-func (p Project) MySQL() bool      { return !p.UsesJDBC() && (p.Adapt == nil || p.Database != "") }
+func (p Project) IsJava() bool {
+	return p.Adapt == nil || p.Adapt.Tool == "" || p.Adapt.Tool == "maven" || p.Adapt.Tool == "gradle" || p.Adapt.Tool == "jar"
+}
+func (p Project) IsPython() bool       { return p.Adapt != nil && p.Adapt.Tool == "python" }
+func (p Project) IsNode() bool         { return p.Adapt != nil && p.Adapt.Tool == "node" }
+func (p Project) Embedded() bool       { return p.DBKind == "sqlite" || p.DBKind == "h2" }
+func (p Project) PostgreSQL() bool     { return p.DBKind == "postgresql" }
+func (p Project) UsesManagedSQL() bool { return p.Embedded() || p.PostgreSQL() }
+func (p Project) UsesJDBC() bool       { return p.IsJava() && p.UsesManagedSQL() }
+func (p Project) MySQL() bool          { return !p.UsesManagedSQL() && (p.Adapt == nil || p.Database != "") }
 func (p Project) Ready() bool {
 	for _, f := range p.Findings {
 		if f.Level == "error" {

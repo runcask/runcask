@@ -195,11 +195,22 @@ func (s *studio) activate(book catalog) {
 
 // Check availability cheaply here. Launch and export still verify the full payload.
 func availableBundle(dir string) bool {
-	if dir == "" || !regular(filepath.Join(dir, "app.jar")) {
+	if dir == "" {
 		return false
 	}
-	_, err := build.ProjectAt(dir)
-	return err == nil
+	p, err := build.ProjectAt(dir)
+	if err != nil {
+		return false
+	}
+	if p.IsPython() {
+		st, e := os.Stat(filepath.Join(dir, "python-app"))
+		return e == nil && st.IsDir()
+	}
+	if p.IsNode() {
+		st, e := os.Stat(filepath.Join(dir, "node-app"))
+		return e == nil && st.IsDir()
+	}
+	return regular(filepath.Join(dir, "app.jar"))
 }
 
 func (s *studio) refreshBuild() {

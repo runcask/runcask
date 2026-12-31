@@ -29,7 +29,7 @@ func increments(bundle, old string) ([]detect.SQLFile, error) {
 	}
 	h := sha256.New()
 	prefix := ""
-	if p.UsesJDBC() {
+	if p.UsesManagedSQL() {
 		prefix = p.DBKind + "-"
 		fmt.Fprintf(h, "p2a-%s\n%s\n", p.DBKind, p.Database)
 	} else {
@@ -55,7 +55,7 @@ func increments(bundle, old string) ([]detect.SQLFile, error) {
 		if pending {
 			files = append(files, detect.SQLFile{Name: name, Text: string(b)})
 		}
-		if p.UsesJDBC() {
+		if p.UsesManagedSQL() {
 			fmt.Fprintf(h, "%d:", len(b))
 		}
 		h.Write(b)
@@ -106,6 +106,8 @@ func (i *instance) migrate(root string, st state, schema string) error {
 	clone.dir = tmp
 	if i.project.UsesJDBC() {
 		_, e = clone.initEmbedded(filepath.Join(i.cfg.Bundle, "jdbc"), files, true)
+	} else if i.project.UsesManagedSQL() {
+		_, e = clone.initNativeDB(files, true)
 	} else {
 		db, err := clone.startDB()
 		if err != nil {

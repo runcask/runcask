@@ -76,17 +76,18 @@ func binary(home, name string) string {
 	return filepath.Join(home, "bin", name)
 }
 func local(p int) string         { return "127.0.0.1:" + strconv.Itoa(p) }
-func (c *Config) resolve() error { return c.resolveFor(true, true) }
-func (c *Config) resolveFor(db, cache bool) error {
+func (c *Config) resolve() error                 { return c.resolveForAll(true, true, true) }
+func (c *Config) resolveFor(db, cache bool) error { return c.resolveForAll(true, db, cache) }
+func (c *Config) resolveForAll(java, db, cache bool) error {
 	for _, path := range []*string{&c.Bundle, &c.JavaHome, &c.MySQLHome, &c.Cache, &c.Dotnet} {
-		if !db && path == &c.MySQLHome || !cache && (path == &c.Cache || path == &c.Dotnet) {
+		if !java && path == &c.JavaHome || !db && path == &c.MySQLHome || !cache && (path == &c.Cache || path == &c.Dotnet) {
 			continue
 		}
 		if path == &c.Dotnet && *path == "" {
 			continue
 		}
 		if *path == "" {
-			return errors.New("MISSING_PATH 请提供完整的产物目录以及 Java、MySQL 和缓存路径")
+			return errors.New("MISSING_PATH 请提供完整的产物目录以及运行库路径")
 		}
 		a, e := filepath.Abs(*path)
 		if e != nil {
@@ -94,7 +95,10 @@ func (c *Config) resolveFor(db, cache bool) error {
 		}
 		*path = a
 	}
-	files := []string{binary(c.JavaHome, "java")}
+	var files []string
+	if java {
+		files = append(files, binary(c.JavaHome, "java"))
+	}
 	if db {
 		files = append(files, binary(c.MySQLHome, "mysql"), binary(c.MySQLHome, "mysqld"))
 	}
@@ -123,7 +127,11 @@ func (i *instance) command(ctx context.Context, exe string, args ...string) *exe
 	cmd.Env = append(cmd.Env, "HOME="+i.dir, "MYSQL_HOME="+i.dir, "DOTNET_CLI_TELEMETRY_OPTOUT=1", "DOTNET_NOLOGO=1")
 	if runtime.GOOS == "windows" {
 		// Use only the staged components for DLL lookup, never another database installation.
-		cmd.Env = append(cmd.Env, "PATH="+filepath.Join(i.cfg.JavaHome, "bin")+";"+filepath.Join(os.Getenv("SYSTEMROOT"), "System32"))
+		winPath := filepath.Join(os.Getenv("SYSTEMROOT"), "System32")
+		if i.cfg.JavaHome != "" {
+			winPath = filepath.Join(i.cfg.JavaHome, "bin") + ";" + winPath
+		}
+		cmd.Env = append(cmd.Env, "PATH="+winPath)
 	}
 	if i.cfg.Dotnet != "" {
 		cmd.Env = append(cmd.Env, "DOTNET_ROOT="+i.cfg.Dotnet)

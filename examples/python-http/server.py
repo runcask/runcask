@@ -1,0 +1,55 @@
+import json
+import os
+import sqlite3
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+HOST = os.environ.get("HOST", "127.0.0.1")
+PORT = int(os.environ.get("PORT", "8000"))
+SQLITE_PATH = os.environ.get("SQLITE_PATH", "")
+
+
+def next_visit():
+    if not SQLITE_PATH:
+        return 1
+    conn = sqlite3.connect(SQLITE_PATH)
+    try:
+        conn.execute("CREATE TABLE IF NOT EXISTS visits (id INTEGER PRIMARY KEY AUTOINCREMENT, note TEXT)")
+        conn.execute("INSERT INTO visits (note) VALUES ('python-http')")
+        conn.commit()
+        count = conn.execute("SELECT COUNT(*) FROM visits").fetchone()[0]
+        return int(count)
+    finally:
+        conn.close()
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, format, *args):
+        return
+
+    def do_GET(self):
+        if self.path == "/health":
+            body = json.dumps({"status": "ok", "runtime": "python"}).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
+        count = next_visit()
+        html = f"""<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>Runcask Python 示例</title></head>
+<body style="font-family:system-ui,sans-serif;max-width:520px;margin:64px auto;line-height:1.6">
+<h1>Runcask Python + SQLite 示例</h1>
+<p>当前累计访问次数：<strong>{count}</strong></p>
+<p>数据文件：<code>{SQLITE_PATH or '内存模式'}</code></p>
+</body></html>""".encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(html)))
+        self.end_headers()
+        self.wfile.write(html)
+
+
+if __name__ == "__main__":
+    HTTPServer((HOST, PORT), Handler).serve_forever()

@@ -13,6 +13,7 @@ type SQLSummary struct {
 	Reset                   bool
 }
 type SQLPreview struct {
+	Tool     string `json:",omitempty"`
 	DBKind   string
 	JVM      int
 	Database string
@@ -47,6 +48,7 @@ func PreviewSQL(root string, o Choices) (SQLPreview, []SQLFile, error) {
 	if p.Database == "" {
 		return result, nil, fmt.Errorf("没有检测到数据库，请先选择数据库类型 或添加 SQL 文件")
 	}
+	result.Tool = p.Adapt.Tool
 	result.Database = p.Database
 	result.DBKind = p.DBKind
 	result.JVM = p.JVM()

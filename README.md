@@ -10,16 +10,16 @@
   <b>简体中文</b> | <a href="README.en.md">English</a> | <a href="CHANGELOG.md">更新日志</a>
 </p>
 
-> **把本地 Java 后端 / 全栈项目，在 macOS 或 Windows 上一键打包成可独立运行、数据留存本机的 Windows x64 单文件 `.exe` 安装包。**
+> **把本地 Java / Python / Node.js 后端及全栈项目，在 macOS 或 Windows 上一键打包成可独立运行、数据留存本机的 Windows x64 `.exe` 与 macOS `.app.zip` 桌面安装包。**
 
 [![CI](https://github.com/runcask/runcask/actions/workflows/ci.yml/badge.svg)](https://github.com/runcask/runcask/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-1.7.0-18181b.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.0.0-18181b.svg)](CHANGELOG.md)
 [![Go](https://img.shields.io/badge/Go-1.25%2B%20stdlib%20only-00add8.svg)](#从源码构建)
 [![Platform](https://img.shields.io/badge/Builder-macOS%20%26%20Windows%20x64-333333.svg)](#当前状态与适用范围)
 [![Target](https://img.shields.io/badge/Target-Windows%20x64%20%26%20macOS-0078d4.svg)](#当前状态与适用范围)
 [![License](https://img.shields.io/badge/License-MIT-10695c.svg)](LICENSE)
 
-Runcask 是一个**零外部 Go 依赖（纯 Go 标准库 + 原生桌面壳/托盘）**的跨平台打包工作台与命令行工具链。无论在 **macOS** 还是 **Windows x64** 上，它都能自动扫描、编译、审计并封装 Maven / Gradle / 可执行 JAR & WAR 工程，按需内嵌精简运行库（JRE、MySQL 8.4 / PostgreSQL 17 / H2 / SQLite、Garnet 缓存），生成面向接收方 Windows 电脑的自解压图形安装包（`.exe`），启动后在接收方本机运行真实服务并将数据持久化在本地。
+Runcask 是一个**零外部 Go 依赖（纯 Go 标准库 + 原生桌面壳/托盘）**的跨平台打包工作台与命令行工具链。无论在 **macOS** 还是 **Windows x64** 上，它都能自动扫描、构建、审计并封装 **Java（Maven / Gradle / 可执行 JAR & WAR）、Python（FastAPI / Flask / Django / HTTP）与 Node.js（Express / NestJS / Next.js / Fastify / HTTP）** 项目，按需内嵌精简运行库（JRE、MySQL 8.4 / PostgreSQL 17 / H2 / SQLite、Garnet 缓存），一键导出 **Windows x64 单文件 `.exe` 安装包** 或 **macOS 独立 `.app.zip` 应用包**，启动后在接收方本机运行真实服务并将数据持久化在本地。
 
 <p align="center">
   <img src="docs/screenshots/overview-light.png" alt="Runcask 亮色外观" width="49%">
@@ -55,19 +55,20 @@ Runcask 是一个**零外部 Go 依赖（纯 Go 标准库 + 原生桌面壳/托�
 
 | 维度 | 支持范围 |
 |---|---|
-| **Java 版本** | Java 8 / 17 / 21 / 25（按工程要求向上匹配，支持按需下载便携 JDK / JRE） |
-| **构建方式** | Maven、Gradle（含 Wrapper / Gradle 8.14.3 / Gradle 9.2.1）、可执行 JAR / WAR |
-| **后端框架** | Spring Boot、Quarkus（uber-jar）、Micronaut（shadowJar）、通用 Java HTTP 服务 |
+| **Java 工程** | Java 8 / 17 / 21 / 25 · Maven / Gradle（含 Wrapper）/ 可执行 JAR & WAR · Spring Boot / Quarkus / Micronaut / Java HTTP |
+| **Python 工程（v2.0 新增）** | Python 3 · FastAPI / Flask / Django / 通用 Python HTTP（自动打包 `requirements.txt` 依赖至 `python-deps`，免携带 JRE） |
+| **Node.js 工程（v2.0 新增）** | Node.js · Express / NestJS / Next.js / Fastify / 通用 Node.js HTTP（支持 npm / pnpm / Yarn 及构建脚本，免携带 JRE） |
 | **多服务编排** | 1 个主服务 + 最多 8 个无状态辅助 HTTP 服务（`runcask.json` 声明路由前缀、健康检查与依赖顺序） |
-| **数据库** | 独立 MySQL 8.4、独立 PostgreSQL 17、嵌入式 H2、嵌入式 SQLite、无数据库 |
+| **数据库** | 独立 MySQL 8.4、独立 PostgreSQL 17、嵌入式 H2（Java）、嵌入式 SQLite、无数据库 |
 | **前端打包** | npm / pnpm / Yarn（Vue / Vite / Angular 及纯静态页面目录） |
 | **缓存（可选）** | macOS 预览使用本机 Redis；Windows 安装包内置 Microsoft Garnet（Redis 协议兼容） |
+| **双端构建与双目标导出** | macOS & Windows x64 构建工作台 · 导出 Windows x64 `.exe` 与 macOS `.app.zip` |
 
 ---
 
 ## 当前状态与适用范围
 
-- **版本**：`v1.7.0`（支持 **macOS + Windows x64 双向构建** 与 **Windows `.exe` + macOS `.app.zip` 双目标导出**）
+- **版本**：`v2.0.0`（支持 **Java / Python / Node.js 多语言项目**、**macOS + Windows x64 双向构建** 与 **Windows `.exe` + macOS `.app.zip` 双目标导出**）
 - **双端打包工作台（macOS + Windows x64）**：
   - **macOS 构建端**：已在 Apple Silicon macOS 完成端到端构建、试导入、WebKit 工作台全流程、并发竞争检测与真实旧版在线升级验证（同时编译 Apple Silicon 与 Intel 双架构通用二进制）。
   - **Windows x64 构建端（v1.6.0 新增）**：现在可以直接在 Windows 10/11 上原生构建并打开打包工作台（`.\tools\build-windows.ps1` 后运行 `bin\studio.exe`，或解压 `Runcask-1.6.0-Windows-x64.zip` 双击 `Runcask-Studio.cmd`），通过内置纯 Go 下载器（`bin\runcask.exe deps` 或界面一键配置）下载校验离线运行库、在 Windows 本机预览/试导入并导出单文件 `.exe` 安装包；工作台自动按是否存在 `app/manifest.json` 区分「打包工作台（`%LOCALAPPDATA%\Runcask-Studio`）」与「已安装应用接收端（`%LOCALAPPDATA%\Runcask\<项目ID>`）」。Windows 打包端与接收端均待在真实 Windows 10/11 电脑完成实机验收（验收清单见 [docs/WINDOWS_QA.md](docs/WINDOWS_QA.md)）。

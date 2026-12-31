@@ -178,6 +178,12 @@ func (i *instance) preview(duration time.Duration, jar, db, cache *child) error 
 	case e := <-i.serviceExit:
 		return e
 	case <-jar.done:
+		if i.project.IsPython() {
+			return errors.New("PYTHON_EXIT")
+		}
+		if i.project.IsNode() {
+			return errors.New("NODE_EXIT")
+		}
 		return errors.New("JAVA_EXIT")
 	case <-doneOf(db):
 		if i.project.PostgreSQL() {

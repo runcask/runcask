@@ -47,7 +47,10 @@ func Measure(bin, deps, bundle, out string, p detect.Project, full bool) Estimat
 	var s Estimate
 	s.Free, s.Known = FreeBytes(out)
 	var expanded, stub int64
-	files := []string{filepath.Join(bin, "setup-stub.exe"), filepath.Join(bin, "studio.exe"), jvm.Windows(deps, p.JVM())}
+	files := []string{filepath.Join(bin, "setup-stub.exe"), filepath.Join(bin, "studio.exe")}
+	if p.IsJava() {
+		files = append(files, jvm.Windows(deps, p.JVM()))
+	}
 	for _, n := range []string{"mysql.zip", "dotnet.zip", "win-x64-based-readytorun.zip"} {
 		path := filepath.Join(deps, n)
 		if full || p.Adapt == nil || n == "mysql.zip" && p.MySQL() || n != "mysql.zip" && p.Redis {

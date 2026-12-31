@@ -80,12 +80,21 @@ func (s *studio) checksFor(compiling bool) []check {
 	if a == nil || a.WebScript != "" && a.WebScript != "static" {
 		tools = append(tools, "node", a.Manager())
 	}
-	if a == nil || a.Tool == "maven" {
-		tools = append(tools, "mvn")
-	} else if a.Tool == "gradle" && (!a.Wrapper || !p.Online) {
-		tools = append(tools, "gradle")
+	if scan.IsJava() {
+		if a == nil || a.Tool == "maven" {
+			tools = append(tools, "mvn")
+		} else if a.Tool == "gradle" && (!a.Wrapper || !p.Online) {
+			tools = append(tools, "gradle")
+		}
+	} else if scan.IsNode() {
+		if !slices.Contains(tools, "node") {
+			tools = append(tools, "node")
+		}
+		if a.NodeManager != "" && !slices.Contains(tools, a.NodeManager) {
+			tools = append(tools, a.NodeManager)
+		}
 	}
-	needJDK := a == nil || a.Tool != "jar"
+	needJDK := scan.IsJava() && (a == nil || a.Tool != "jar")
 	for _, svc := range scan.Services {
 		if svc.Tool != "jar" {
 			needJDK = true
@@ -99,6 +108,14 @@ func (s *studio) checksFor(compiling bool) []check {
 		if name != "" && !slices.Contains(tools, name) {
 			tools = append(tools, name)
 		}
+	}
+	if scan.IsPython() {
+		pyExe := jvm.FindPython()
+		info := pyExe
+		if info == "" {
+			info = "请安装 Python 3 并加入 PATH，再重新打开工作台"
+		}
+		result = append(result, check{"构建", "Python 3", info, pyExe != "", false})
 	}
 	if scan.UsesJDBC() {
 		err := jvm.CheckDrivers(jvm.Portable(), scan.DBKind)
@@ -149,7 +166,23 @@ func (s *studio) checksFor(compiling bool) []check {
 	if needJDK {
 		files = append(files, check{"构建", fmt.Sprintf("JDK %d", scan.JVM()), jvm.Bin(jvm.Home(scan.JVM(), s.cfg.JavaHome), "javac"), false, false})
 	}
-	files = append(files, check{"运行", fmt.Sprintf("Java %d", rt.JVM()), jvm.Bin(jvm.Home(rt.JVM(), s.cfg.JavaHome), "java"), false, false})
+	if rt.IsJava() {
+		files = append(files, check{"运行", fmt.Sprintf("Java %d", rt.JVM()), jvm.Bin(jvm.Home(rt.JVM(), s.cfg.JavaHome), "java"), false, false})
+	} else if rt.IsPython() {
+		pyExe := jvm.FindPython()
+		info := pyExe
+		if info == "" {
+			info = "请安装 Python 3 并加入 PATH"
+		}
+		result = append(result, check{"运行", "Python 3", info, pyExe != "", false})
+	} else if rt.IsNode() {
+		nodeExe := jvm.FindNode()
+		info := nodeExe
+		if info == "" {
+			info = "请安装 Node.js 并加入 PATH"
+		}
+		result = append(result, check{"运行", "Node.js", info, nodeExe != "", false})
+	}
 	mysql, cache := rt.MySQL(), rt.Adapt == nil || rt.Redis
 	if rt.PostgreSQL() {
 		pgHome := filepath.Join(jvm.Portable(), "pg17")
@@ -170,8 +203,10 @@ func (s *studio) checksFor(compiling bool) []check {
 		}
 		files = append(files, check{"运行", cacheLabel, s.cfg.Cache, false, false})
 	}
-	jre := jvm.Windows(filepath.Join(s.base, "Windows-C2C/deps"), rt.JVM())
-	files = append(files, check{"导出", filepath.Base(jre), jre, false, false})
+	if rt.IsJava() {
+		jre := jvm.Windows(filepath.Join(s.base, "Windows-C2C/deps"), rt.JVM())
+		files = append(files, check{"导出", filepath.Base(jre), jre, false, false})
+	}
 	var deps []string
 	if mysql || p.Full {
 		deps = append(deps, "mysql.zip")
@@ -260,7 +295,7 @@ func (s *studio) checksFor(compiling bool) []check {
 func remedy(err error) string {
 	msg := err.Error()
 	for _, r := range [][2]string{
-		{"POSTGRES", "请检查 PostgreSQL 17 运行库、数据库目录和运行标记，勿直接删除数据。"}, {"SIGN", "请按使用说明核对签名工具、证书和证书链。签名失败时不会自动发布未签名版本。"}, {"SERVICES", "请检查 runcask.json 中的目录、依赖顺序、路由和健康检查路径。"}, {"JDBC", "请核对数据库类型、SQL 方言和驱动版本，再试导入。"}, {"SENSITIVE", "移除固定凭据和生产配置，在项目设置中改用环境变量。请重新构建，旧演示版也需从源码重建。"}, {"EXPORT_CHECK", "请定位原文件核对导出记录，必要时重新导出到新文件。旧文件保持原样。"}, {"JDK", "打开项目设置核对运行库，必要时运行 bash tools/java-runtimes.sh。"}, {"QUARKUS", "请选择源码构建，或提供独立的 runner JAR。"}, {"NPM_CI", "缓存不完整时，可在项目设置中允许联网下载，再重新构建。"},
+		{"PYTHON", "请检查本机 Python 3 与依赖配置（含 requirements.txt 时可勾选允许联网下载依赖）。"}, {"NODE", "请检查本机 Node.js 与 package.json 配置（含第三方依赖时可勾选允许联网下载依赖）。"}, {"SQLITE", "请检查 SQLite 初始化脚本语法，以及本机 Python 3 或 sqlite3 工具。"}, {"POSTGRES", "请检查 PostgreSQL 17 运行库、数据库目录和运行标记，勿直接删除数据。"}, {"SIGN", "请按使用说明核对签名工具、证书和证书链。签名失败时不会自动发布未签名版本。"}, {"SERVICES", "请检查 runcask.json 中的目录、依赖顺序、路由和健康检查路径。"}, {"JDBC", "请核对数据库类型、SQL 方言和驱动版本，再试导入。"}, {"SENSITIVE", "移除固定凭据和生产配置，在项目设置中改用环境变量。请重新构建，旧演示版也需从源码重建。"}, {"EXPORT_CHECK", "请定位原文件核对导出记录，必要时重新导出到新文件。旧文件保持原样。"}, {"JDK", "打开项目设置核对运行库，必要时运行 bash tools/java-runtimes.sh。"}, {"QUARKUS", "请选择源码构建，或提供独立的 runner JAR。"}, {"NPM_CI", "缓存不完整时，可在项目设置中允许联网下载，再重新构建。"},
 		{"MAVEN", "确认 Maven 使用所选的 JDK。首次构建或切换镜像后可允许下载缺失依赖。"},
 		{"GRADLE", "检查 Gradle、所选 JDK 和启动模块。使用 Wrapper 时请允许下载依赖。"}, {"JAR", "需要与所选 Java 版本兼容的独立可执行 JAR。"}, {"VITE", "检查前端目录中的构建脚本和源码引用。"},
 		{"SQL", "核对 SQL 路径、库名和导入顺序。请勿向原库导入。"},
@@ -423,7 +458,7 @@ func (s *studio) produceMode(ctx context.Context, action, id string, sign bool) 
 		dest := filepath.Join(s.output, name)
 		jreDir := ""
 		if p.Full && runtime.GOOS == "darwin" {
-			if rt, err := build.ProjectAt(bundle); err == nil {
+			if rt, err := build.ProjectAt(bundle); err == nil && rt.IsJava() {
 				if h := jvm.Home(rt.JVM(), s.cfg.JavaHome); jvm.Matches(h, rt.JVM()) {
 					jreDir = h
 				}

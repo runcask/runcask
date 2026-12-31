@@ -81,7 +81,9 @@ func (o Options) plan(ctx context.Context, r *Report) reusePlan {
 	} else {
 		r.WebKey = key(web)
 	}
-	r.JavaKey = key(back, tool)
+	if p.IsJava() {
+		r.JavaKey = key(back, tool)
+	}
 	if o.Previous == "" || ctx.Err() != nil {
 		return reusePlan{}
 	}

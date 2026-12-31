@@ -202,9 +202,11 @@ func customSeed(dir string, p detect.Project) (string, error) {
 		return "", errors.New("DATABASE 无效的数据库名")
 	}
 	var sql strings.Builder
-	if p.UsesJDBC() {
-		if e := jvm.CheckDrivers(filepath.Join(dir, "jdbc"), p.DBKind); e != nil {
-			return "", e
+	if p.UsesManagedSQL() {
+		if p.UsesJDBC() {
+			if e := jvm.CheckDrivers(filepath.Join(dir, "jdbc"), p.DBKind); e != nil {
+				return "", e
+			}
 		}
 		sql.WriteString("p2a-" + p.DBKind + "\n" + p.Database + "\n")
 	} else {
@@ -221,7 +223,7 @@ func customSeed(dir string, p detect.Project) (string, error) {
 			if e != nil {
 				return "", fmt.Errorf("SQL_ORDER 缺少第 %d 段", j+1)
 			}
-			if p.UsesJDBC() {
+			if p.UsesManagedSQL() {
 				fmt.Fprintf(&sql, "%d:", len(b))
 			}
 			sql.Write(b)

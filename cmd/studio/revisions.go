@@ -36,7 +36,11 @@ func (p *profile) remember(dir string) {
 	if e != nil {
 		return
 	}
-	item := revision{p.Build, p.Version, st.ModTime().Local().Format(time.DateTime), project.Engine(), project.JVM(), p.Choices}
+	javaVer := project.JVM()
+	if !project.IsJava() {
+		javaVer = 0
+	}
+	item := revision{p.Build, p.Version, st.ModTime().Local().Format(time.DateTime), project.Engine(), javaVer, p.Choices}
 	p.Revisions = pruneMissingRevisions(append([]revision{item}, p.Revisions...), filepath.Dir(dir), p.Build)
 }
 

@@ -71,7 +71,7 @@ func (r *Report) text(ctx context.Context, name string, b []byte) error {
 	r.Scanned++
 	ext := strings.ToLower(filepath.Ext(name))
 	frontend := ext == ".js" || ext == ".mjs" || ext == ".ts" || ext == ".vue" || ext == ".jsx" || ext == ".tsx"
-	code := frontend || ext == ".java" || ext == ".kt" || ext == ".sql"
+	code := frontend || ext == ".java" || ext == ".kt" || ext == ".sql" || ext == ".py" || ext == ".cjs"
 	for line := 1; len(b) > 0; line++ {
 		if e := ctx.Err(); e != nil {
 			return e
@@ -161,7 +161,7 @@ func (r *Report) wanted(name string) bool {
 		return true
 	}
 	switch ext {
-	case ".jsx", ".tsx", ".env", ".json", ".yaml", ".yml", ".properties", ".xml", ".conf", ".ini", ".pem", ".sql", ".js", ".mjs", ".html", ".ts", ".vue", ".kt", ".java", ".toml":
+	case ".jsx", ".tsx", ".env", ".json", ".yaml", ".yml", ".properties", ".xml", ".conf", ".ini", ".pem", ".sql", ".js", ".mjs", ".cjs", ".html", ".ts", ".vue", ".kt", ".java", ".toml", ".py":
 		return true
 	}
 	return false
@@ -235,7 +235,7 @@ func Scan(ctx context.Context, root string, source bool, labels ...string) (Repo
 		if d.IsDir() {
 			if source && path != root {
 				switch d.Name() {
-				case ".git", "node_modules", ".idea", ".gradle", ".cache", ".venv":
+				case ".git", "node_modules", ".idea", ".gradle", ".cache", ".venv", "venv", "__pycache__", ".pytest_cache":
 					return filepath.SkipDir
 				case "target", "build", "dist", "logs":
 					if rel, err := filepath.Rel(root, path); err == nil {
@@ -261,6 +261,19 @@ func Scan(ctx context.Context, root string, source bool, labels ...string) (Repo
 		}
 		if !source && rel == "manifest.json" {
 			return nil
+		}
+		// Inside third-party vendored dependency trees in built bundles, still block private key files and .env files
+		// without triggering heuristic false positives on upstream library source code.
+		if !source && (strings.HasPrefix(rel, "python-deps/") || strings.Contains("/"+rel, "/node_modules/")) {
+			base := strings.ToLower(filepath.Base(rel))
+			ext := filepath.Ext(base)
+			switch ext {
+			case ".pfx", ".p12", ".key", ".jks", ".keystore":
+				r.add(Finding{rel, "私钥或密钥库文件", 1, true})
+			}
+			if !strings.HasPrefix(base, ".env") {
+				return nil
+			}
 		}
 		lower := strings.ToLower(rel)
 		if strings.HasSuffix(lower, ".jar") || strings.HasSuffix(lower, ".war") {

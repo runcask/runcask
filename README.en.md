@@ -10,15 +10,16 @@
   <b>English</b> | <a href="README.md">简体中文</a> | <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-> **Package local Java web & backend projects on macOS or Windows x64 into standalone, single-file Windows x64 `.exe` installers with local data persistence.**
+> **Package local Java, Python, and Node.js backend/fullstack projects on macOS or Windows x64 into standalone Windows x64 `.exe` and macOS `.app.zip` desktop applications with local data persistence.**
 
 [![CI](https://github.com/runcask/runcask/actions/workflows/ci.yml/badge.svg)](https://github.com/runcask/runcask/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-1.7.0-18181b.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.0.0-18181b.svg)](CHANGELOG.md)
 [![Go](https://img.shields.io/badge/Go-1.25%2B%20stdlib%20only-00add8.svg)](#build-from-source)
 [![Builder](https://img.shields.io/badge/Builder-macOS%20%26%20Windows%20x64-333333.svg)](#quick-start)
+[![Target](https://img.shields.io/badge/Target-Windows%20x64%20%26%20macOS-0078d4.svg)](#quick-start)
 [![License](https://img.shields.io/badge/License-MIT-10695c.svg)](LICENSE)
 
-Runcask is a **zero-external-Go-dependency** (pure Go standard library) cross-platform packaging workbench and CLI suite. On either **macOS** or **Windows x64**, it scans, audits, builds, and packages Maven, Gradle, or prebuilt JAR/WAR projects—bundling only the required offline runtimes (JRE 8/17/21/25, MySQL 8.4 / PostgreSQL 17 / H2 / SQLite, Microsoft Garnet Redis-compatible cache)—into a self-extracting Windows x64 `.exe` installer that runs real services locally with zero cloud lock-in.
+Runcask is a **zero-external-Go-dependency** (pure Go standard library) cross-platform packaging workbench and CLI suite. On either **macOS** or **Windows x64**, it scans, audits, builds, and packages **Java (Maven / Gradle / executable JAR & WAR), Python (FastAPI / Flask / Django / HTTP), and Node.js (Express / NestJS / Next.js / Fastify / HTTP)** projects—bundling only the required offline runtimes (JRE 8/17/21/25 for Java, MySQL 8.4 / PostgreSQL 17 / H2 / SQLite, Microsoft Garnet Redis-compatible cache)—into standalone **Windows x64 `.exe`** or **macOS `.app.zip`** desktop packages that run real services locally with zero cloud lock-in.
 
 <p align="center">
   <img src="docs/screenshots/overview-light.png" alt="Runcask Light Mode" width="49%">
@@ -46,9 +47,9 @@ Runcask is a **zero-external-Go-dependency** (pure Go standard library) cross-pl
 |---|---|
 | **Builder OS** | macOS 13+ (Apple Silicon & Intel) · Windows 10/11 x64 |
 | **Target Installer** | Windows x64 single-file `.exe` · macOS standalone `.app.zip` |
-| **Java** | Java 8 / 17 / 21 / 25 |
-| **Build Systems** | Maven · Gradle (`gradlew` / `gradlew.bat` / portable Gradle 8 & 9) · Executable JAR / WAR |
-| **Frameworks** | Spring Boot · Quarkus (uber-jar) · Micronaut (shadowJar) · Standard Java HTTP |
+| **Java** | Java 8 / 17 / 21 / 25 · Maven · Gradle (`gradlew` / `gradlew.bat` / portable Gradle 8 & 9) · Executable JAR / WAR · Spring Boot / Quarkus / Micronaut / Java HTTP |
+| **Python (v2.0)** | Python 3 · FastAPI · Flask · Django · Python HTTP (`requirements.txt` vendored to `python-deps`, no JRE bundled) |
+| **Node.js (v2.0)** | Node.js · Express · NestJS · Next.js · Fastify · Node.js HTTP (npm / pnpm / Yarn & build scripts, no JRE bundled) |
 | **Multi-Service** | 1 primary service + up to 8 auxiliary HTTP services via `runcask.json` |
 | **Databases** | MySQL 8.4 · PostgreSQL 17 · H2 · SQLite · None |
 | **Frontend** | npm / pnpm / Yarn (Vue / Vite / Angular) & static HTML directories |
@@ -90,9 +91,9 @@ open Runcask.app
 
 ## Roadmap
 
-- **v1.6.x**: Dual-platform macOS & Windows x64 packaging workbench, native GitHub Actions CI & automated Releases, Windows Explorer folder picker, live download progress.
-- **v1.7.0**: Export standalone macOS application installers from both macOS and Windows workbenches.
-- **v2.0.0**: Expand beyond Java to support Python (FastAPI / Flask / Django) and Node.js (Express / NestJS / Next.js) projects.
+- **v1.6.x**: Dual-platform macOS & Windows x64 packaging workbench, native GitHub Actions CI & automated Releases, Windows Explorer folder picker, live download progress. ✅
+- **v1.7.0**: Export standalone macOS `.app.zip` bundles from both macOS and Windows workbenches with pure-Go ICNS generation & macOS receiver mode. ✅
+- **v2.0.0**: Polyglot expansion beyond Java—native detection, build, audit, local preview, SQLite/MySQL/PostgreSQL orchestration, and JRE-free Windows/macOS packaging for Python and Node.js backend/fullstack projects. ✅
 
 ---
 

@@ -588,7 +588,7 @@ func main() {
 			}
 			s.cfg = probe.Config{Bundle: filepath.Join(base, "app"), JavaHome: javaHome}
 			s.discover()
-			if rt, err := build.ProjectAt(s.cfg.Bundle); err == nil && !jvm.Matches(s.cfg.JavaHome, rt.JVM()) {
+			if rt, err := build.ProjectAt(s.cfg.Bundle); err == nil && rt.IsJava() && !jvm.Matches(s.cfg.JavaHome, rt.JVM()) {
 				if h := jvm.Home(rt.JVM(), ""); jvm.Matches(h, rt.JVM()) {
 					s.cfg.JavaHome = h
 				}

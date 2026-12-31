@@ -170,6 +170,9 @@ func UnpackJava(root, out string, cfg *Config, db, cache bool, version int) erro
 	return UnpackContext(context.Background(), root, out, cfg, db, cache, version)
 }
 func UnpackContext(ctx context.Context, root, out string, cfg *Config, db, cache bool, version int) error {
+	return UnpackOptionalJavaContext(ctx, root, out, cfg, true, db, cache, version)
+}
+func UnpackOptionalJavaContext(ctx context.Context, root, out string, cfg *Config, needJava, db, cache bool, version int) error {
 	entries, e := os.ReadDir(out)
 	if e != nil || len(entries) != 0 {
 		return fmt.Errorf("KIT_DEST 必须使用新的空目录")
@@ -179,6 +182,9 @@ func UnpackContext(ctx context.Context, root, out string, cfg *Config, db, cache
 	cache = cache || exists("dotnet.zip") || exists("win-x64-based-readytorun.zip")
 	for _, c := range win64 {
 		if c.dest == "java" {
+			if !needJava {
+				continue
+			}
 			jc, ok := javaComponent(version)
 			if !ok {
 				return fmt.Errorf("JDK 不支持 Java %d", version)
@@ -200,7 +206,7 @@ func UnpackContext(ctx context.Context, root, out string, cfg *Config, db, cache
 		}
 	}
 	for _, file := range []string{"java/bin/java.exe", "java/bin/server/jvm.dll", "mysql/bin/mysql.exe", "mysql/bin/mysqld.exe", "garnet/GarnetServer.exe", "garnet/lua54.dll", "dotnet/dotnet.exe", "dotnet/shared/Microsoft.NETCore.App/10.0.16/coreclr.dll"} {
-		if !db && strings.HasPrefix(file, "mysql/") || !cache && (strings.HasPrefix(file, "dotnet/") || strings.HasPrefix(file, "garnet/")) {
+		if !needJava && strings.HasPrefix(file, "java/") || !db && strings.HasPrefix(file, "mysql/") || !cache && (strings.HasPrefix(file, "dotnet/") || strings.HasPrefix(file, "garnet/")) {
 			continue
 		}
 		bin, e := pe.Open(filepath.Join(out, file))
@@ -219,7 +225,9 @@ func UnpackContext(ctx context.Context, root, out string, cfg *Config, db, cache
 
 		cfg.Dotnet = filepath.Join(out, "dotnet")
 	}
-	cfg.JavaHome = filepath.Join(out, "java")
+	if needJava {
+		cfg.JavaHome = filepath.Join(out, "java")
+	}
 	if db {
 		cfg.MySQLHome = filepath.Join(out, "mysql")
 	}

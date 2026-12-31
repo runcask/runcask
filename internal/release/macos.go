@@ -249,7 +249,7 @@ func PublishMacOS(ctx context.Context, bin, bundle, dest string, product Product
 		return err
 	}
 
-	if jreDir != "" {
+	if jreDir != "" && project.IsJava() {
 		progress(3, "写入内嵌 macOS Java 运行库")
 		if err := embedMacJRE(ctx, jreDir, writeFile); err != nil {
 			return err

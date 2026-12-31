@@ -2,6 +2,15 @@
 
 All notable changes to **Runcask** are documented in this file.
 
+## v2.0.0 (2026-12-31)
+
+- **Polyglot Support — Python & Node.js Backend / Fullstack Projects**:
+  - **Detection (`internal/detect/polyglot.go`)**: Automatically recognizes Python (`FastAPI`, `Flask`, `Django`, generic Python HTTP) and Node.js (`Express`, `NestJS`, `Next.js`, `Fastify`, generic Node.js HTTP) projects while cleanly separating static frontends (`Vite` / `Vue` / `React` / `Angular`) so Java + frontend fullstack repos never conflict.
+  - **Clean Builds & Security Audit (`internal/build/polyglot.go`, `internal/audit/scan.go`)**: Packages clean `python-app/` (+ `python-deps/` via `pip --target --no-compile` when `requirements.txt` has third-party packages) and `node-app/` (with optional npm/pnpm/Yarn install, build script, and symlink-free production `node_modules`), auditing `.py`/`.js`/`.ts`/`.cjs` source code and blocking private keys or hardcoded secrets.
+  - **Zero-Java Runtime Execution (`internal/probe/polyglot.go`)**: Runs Python & Node.js apps behind Runcask's loopback reverse proxy with standardized environment variables (`PORT`, `HOST=127.0.0.1`, `RUNCASK_DATA_DIR`, `SQLITE_PATH`, `DATABASE_URL`, `DB_*`, `REDIS_*`), native SQLite & PostgreSQL (`psql`) initialization/migration/trial-SQL without requiring Java or JDBC drivers, and full backup/restore lifecycle support.
+  - **JRE-Free Dual-Target Packaging**: Both Windows `.exe` (`PublishWithSigning` / `UnpackOptionalJavaContext`) and macOS `.app.zip` (`PublishMacOS`) skip embedding JRE for Python and Node.js bundles, dramatically reducing installer size.
+  - **Studio UI, CLI & Built-in Examples**: Updated Workbench UI, templates, `runcask scan`, and `runcask doctor` for Python/Node.js, and added zero-dependency runnable examples in `examples/python-http/` and `examples/node-http/`.
+
 ## v1.7.0 (2026-12-31)
 
 - **Dual-Target Export (Windows `.exe` + macOS `.app.zip`)**: Both macOS and Windows workbenches can now export standalone macOS `.app.zip` bundles (`pack -target macos` or Studio's 「导出 macOS 应用」button) alongside Windows x64 single-file `.exe` installers.

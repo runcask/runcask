@@ -53,7 +53,7 @@ func run(args []string) int {
 	opts := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	var options build.Options
 	opts.StringVar(&options.Choices.JVM, "java", "", "8、17、21、25，默认自动识别")
-	opts.StringVar(&options.Choices.Framework, "framework", "", "spring、quarkus、micronaut 或 http")
+	opts.StringVar(&options.Choices.Framework, "framework", "", "spring、quarkus、micronaut、http、fastapi、flask、django、python、express、nestjs、nextjs、fastify 或 node")
 	opts.StringVar(&options.Choices.Backend, "backend", "", "后端目录")
 	opts.StringVar(&options.Choices.Module, "module", "", "启动模块")
 	opts.StringVar(&options.Choices.Frontend, "frontend", "", "前端目录或 none")
@@ -136,7 +136,13 @@ func run(args []string) int {
 func summary(p detect.Project) {
 	fmt.Printf("Runcask %s  ·  %s\n", detect.ToolVersion, p.Name)
 	if a := p.Adapt; a != nil {
-		fmt.Printf("运行库 Java %d · 框架 %s\n", p.JVM(), p.Engine())
+		if p.IsPython() {
+			fmt.Printf("运行库 Python 3 · 框架 %s · 入口 %s\n", p.Engine(), a.StartFile)
+		} else if p.IsNode() {
+			fmt.Printf("运行库 Node.js · 框架 %s · 入口 %s\n", p.Engine(), a.StartFile)
+		} else {
+			fmt.Printf("运行库 Java %d · 框架 %s\n", p.JVM(), p.Engine())
+		}
 		fmt.Printf("构建 %s · 目录 %s · 模块 %s · JAR %s\n前端 %s %s · 入口 %s · 接口 %s\n数据库 %s · 缓存 %t · SQL %v\n", a.Tool, a.Backend, a.Module, a.Jar, a.Frontend, a.WebScript, a.Entry, p.API, p.Database, p.Redis, p.Scripts)
 		for _, f := range p.Findings {
 			fmt.Printf("[%s] %s %s %s\n", f.Level, f.Code, f.File, f.Message)

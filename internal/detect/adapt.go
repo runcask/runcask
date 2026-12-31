@@ -30,6 +30,10 @@ type Plan struct {
 	H2AutoSchema                                                      bool                `json:",omitempty"`
 	Candidates                                                        map[string][]string `json:",omitempty"`
 	BootWar                                                           bool                `json:",omitempty"`
+	StartFile                                                         string              `json:",omitempty"`
+	StartArgs                                                         []string            `json:",omitempty"`
+	NodeManager                                                       string              `json:",omitempty"`
+	NodeBuild                                                         string              `json:",omitempty"`
 	Runtime                                                           int
 	Framework                                                         string
 	Tool, Backend, Module, Frontend, WebScript, WebOutput, Jar, Entry string
@@ -105,12 +109,24 @@ func entries(r *os.Root, dir string) []string {
 	}
 	return out
 }
-func tool(r *os.Root, dir string) string {
+func javaTool(r *os.Root, dir string) string {
 	if has(r, path.Join(dir, "pom.xml")) {
 		return "maven"
 	}
 	if has(r, path.Join(dir, "build.gradle")) || has(r, path.Join(dir, "build.gradle.kts")) {
 		return "gradle"
+	}
+	return ""
+}
+func tool(r *os.Root, dir string) string {
+	if t := javaTool(r, dir); t != "" {
+		return t
+	}
+	if isNodeBackend(r, dir) {
+		return "node"
+	}
+	if isPythonBackend(r, dir) {
+		return "python"
 	}
 	return ""
 }
@@ -168,22 +184,32 @@ func inspectSingle(root string, o Choices) Project {
 		a.Jar = o.Jar
 	} else if o.Backend != "" {
 		a.Backend = o.Backend
-	} else if tool(r, ".") != "" {
+	} else if javaTool(r, ".") != "" {
 		a.Backend = "."
 	} else {
-		var dirs []string
+		var javaDirs, polyDirs []string
 		for _, d := range entries(r, ".") {
-			if tool(r, d) != "" {
-				dirs = append(dirs, d)
+			if javaTool(r, d) != "" {
+				javaDirs = append(javaDirs, d)
+			} else if !slices.Contains([]string{"tools", "scripts", "docs", "test", "tests", "examples"}, d) && tool(r, d) != "" {
+				polyDirs = append(polyDirs, d)
 			}
 		}
-		if len(dirs) > 1 {
-			a.Candidates["Backend"] = dirs
-			p.fail("MULTI_ROOT", ".", "发现多个后端，请选择目录："+strings.Join(dirs, "、"))
+		if len(javaDirs) > 1 {
+			a.Candidates["Backend"] = javaDirs
+			p.fail("MULTI_ROOT", ".", "发现多个后端，请选择目录："+strings.Join(javaDirs, "、"))
 			return p
 		}
-		if len(dirs) == 1 {
-			a.Backend = dirs[0]
+		if len(javaDirs) == 1 {
+			a.Backend = javaDirs[0]
+		} else if tool(r, ".") != "" {
+			a.Backend = "."
+		} else if len(polyDirs) > 1 {
+			a.Candidates["Backend"] = polyDirs
+			p.fail("MULTI_ROOT", ".", "发现多个后端，请选择目录："+strings.Join(polyDirs, "、"))
+			return p
+		} else if len(polyDirs) == 1 {
+			a.Backend = polyDirs[0]
 		} else {
 			var jars []string
 			if ds, err := fs.ReadDir(r.FS(), "."); err == nil {
@@ -199,7 +225,7 @@ func inspectSingle(root string, o Choices) Project {
 					p.fail("JAR_MULTI", ".", "找到多个 JAR，请选择要启动的文件")
 					return p
 				}
-				p.fail("JAVA_ROOT", ".", "请指定 Maven / Gradle 后端目录或可执行 JAR 相对路径")
+				p.fail("JAVA_ROOT", ".", "请指定 Maven / Gradle / Python / Node.js 后端目录或可执行 JAR 相对路径")
 				return p
 			}
 			a.Jar = jars[0]
@@ -284,124 +310,144 @@ func inspectSingle(root string, o Choices) Project {
 	} else {
 		a.Tool = tool(r, a.Backend)
 		if a.Tool == "" {
-			p.fail("BUILD", a.Backend, "未找到 pom.xml 或 Gradle 构建文件")
-			return p
-		}
-		a.Module = o.Module
-		p.Name = filepath.Base(root)
-		if a.Tool == "maven" {
-			var pom struct {
-				ID      string   `xml:"artifactId"`
-				Java    string   `xml:"properties>java.version"`
-				Target  string   `xml:"properties>maven.compiler.release"`
-				Source  string   `xml:"properties>maven.compiler.source"`
-				Spring  string   `xml:"properties>spring-boot.version"`
-				Parent  string   `xml:"parent>artifactId"`
-				ParentV string   `xml:"parent>version"`
-				Modules []string `xml:"modules>module"`
-			}
-			hints = readSmall(r, path.Join(a.Backend, "pom.xml"))
-			pomHints = hints
-			if xml.Unmarshal([]byte(hints), &pom) != nil {
-				p.fail("POM", a.Backend, "无法读取 Maven 项目")
+			if isPythonFramework(o.Framework) {
+				a.Tool = "python"
+			} else if isNodeFramework(o.Framework) {
+				a.Tool = "node"
+			} else {
+				p.fail("BUILD", a.Backend, "未找到 pom.xml、Gradle、Python 或 Node.js 后端项目文件")
 				return p
 			}
-			p.Name = pom.ID
-			p.Java = pom.Java
-			if p.Java == "" {
-				p.Java = pom.Target
+		}
+		if a.Tool == "python" {
+			hints = detectPython(root, r, &p, o, &drivers)
+			if !p.Ready() {
+				return p
 			}
-			if p.Java == "" {
-				p.Java = pom.Source
-			}
-			p.SpringBoot = pom.Spring
-			if p.SpringBoot == "" && strings.HasPrefix(pom.Parent, "spring-boot") {
-				p.SpringBoot = pom.ParentV
-			}
-			p.Modules = pom.Modules
-			if a.Module == "" && len(p.Modules) > 0 {
-				var runnable []string
-				for _, m := range p.Modules {
-					if !local(m) {
-						p.fail("MODULE_PATH", m, "模块必须位于工程内")
-						continue
-					}
-					sub := readSmall(r, path.Join(a.Backend, m, "pom.xml"))
-					if strings.Contains(sub, "spring-boot-maven-plugin") || strings.Contains(sub, "<mainClass>") || strings.Contains(sub, "quarkus-maven-plugin") || strings.Contains(sub, "micronaut-maven-plugin") {
-						runnable = append(runnable, m)
-					}
-				}
-				if len(runnable) == 1 {
-					a.Module = runnable[0]
-				} else if len(p.Modules) == 1 {
-					a.Module = p.Modules[0]
-				} else {
-					a.Candidates["Module"] = p.Modules
-					p.fail("MULTI_MODULE", a.Backend, "请从模块中指定启动入口："+strings.Join(p.Modules, "、"))
-				}
-			}
-			if a.Module != "" {
-				sub := readSmall(r, path.Join(a.Backend, a.Module, "pom.xml"))
-				hints += "\n" + sub
-				pomHints += "\n" + sub
+		} else if a.Tool == "node" {
+			hints = detectNode(root, r, &p, o, &drivers)
+			if !p.Ready() {
+				return p
 			}
 		} else {
-			hints = gradleText(r, a.Backend)
-			a.Wrapper = hasGradleWrapper(r, a.Backend, runtime.GOOS)
-			if a.Module == "" {
-				var apps []string
-				for _, sub := range entries(r, a.Backend) {
-					if tool(r, sub) == "gradle" && regexp.MustCompile(`org\.springframework\.boot|io\.quarkus|io\.micronaut\.application|\bapplication\b`).MatchString(gradleText(r, sub)) {
-						apps = append(apps, path.Base(sub))
+			a.Module = o.Module
+			p.Name = filepath.Base(root)
+			if a.Tool == "maven" {
+				var pom struct {
+					ID      string   `xml:"artifactId"`
+					Java    string   `xml:"properties>java.version"`
+					Target  string   `xml:"properties>maven.compiler.release"`
+					Source  string   `xml:"properties>maven.compiler.source"`
+					Spring  string   `xml:"properties>spring-boot.version"`
+					Parent  string   `xml:"parent>artifactId"`
+					ParentV string   `xml:"parent>version"`
+					Modules []string `xml:"modules>module"`
+				}
+				hints = readSmall(r, path.Join(a.Backend, "pom.xml"))
+				pomHints = hints
+				if xml.Unmarshal([]byte(hints), &pom) != nil {
+					p.fail("POM", a.Backend, "无法读取 Maven 项目")
+					return p
+				}
+				p.Name = pom.ID
+				p.Java = pom.Java
+				if p.Java == "" {
+					p.Java = pom.Target
+				}
+				if p.Java == "" {
+					p.Java = pom.Source
+				}
+				p.SpringBoot = pom.Spring
+				if p.SpringBoot == "" && strings.HasPrefix(pom.Parent, "spring-boot") {
+					p.SpringBoot = pom.ParentV
+				}
+				p.Modules = pom.Modules
+				if a.Module == "" && len(p.Modules) > 0 {
+					var runnable []string
+					for _, m := range p.Modules {
+						if !local(m) {
+							p.fail("MODULE_PATH", m, "模块必须位于工程内")
+							continue
+						}
+						sub := readSmall(r, path.Join(a.Backend, m, "pom.xml"))
+						if strings.Contains(sub, "spring-boot-maven-plugin") || strings.Contains(sub, "<mainClass>") || strings.Contains(sub, "quarkus-maven-plugin") || strings.Contains(sub, "micronaut-maven-plugin") {
+							runnable = append(runnable, m)
+						}
+					}
+					if len(runnable) == 1 {
+						a.Module = runnable[0]
+					} else if len(p.Modules) == 1 {
+						a.Module = p.Modules[0]
+					} else {
+						a.Candidates["Module"] = p.Modules
+						p.fail("MULTI_MODULE", a.Backend, "请从模块中指定启动入口："+strings.Join(p.Modules, "、"))
 					}
 				}
-				if len(apps) == 1 {
-					a.Module = apps[0]
-				} else if len(apps) > 1 {
-					a.Candidates["Module"] = apps
-					p.fail("MULTI_MODULE", a.Backend, "请指定 Gradle 启动模块："+strings.Join(apps, "、"))
+				if a.Module != "" {
+					sub := readSmall(r, path.Join(a.Backend, a.Module, "pom.xml"))
+					hints += "\n" + sub
+					pomHints += "\n" + sub
+				}
+			} else {
+				hints = gradleText(r, a.Backend)
+				a.Wrapper = hasGradleWrapper(r, a.Backend, runtime.GOOS)
+				if a.Module == "" {
+					var apps []string
+					for _, sub := range entries(r, a.Backend) {
+						if javaTool(r, sub) == "gradle" && regexp.MustCompile(`org\.springframework\.boot|io\.quarkus|io\.micronaut\.application|\bapplication\b`).MatchString(gradleText(r, sub)) {
+							apps = append(apps, path.Base(sub))
+						}
+					}
+					if len(apps) == 1 {
+						a.Module = apps[0]
+					} else if len(apps) > 1 {
+						a.Candidates["Module"] = apps
+						p.fail("MULTI_MODULE", a.Backend, "请指定 Gradle 启动模块："+strings.Join(apps, "、"))
+					}
+				}
+				if a.Module != "" {
+					hints += "\n" + gradleText(r, path.Join(a.Backend, a.Module))
+				}
+				if m := regexp.MustCompile(`(?:JavaLanguageVersion\.of\(\s*|options\.release\.set\(\s*|VERSION_(?:1_)?|(?:sourceCompatibility|targetCompatibility)\s*=\s*['"]?)(?:1\.)?([0-9]+)`).FindStringSubmatch(hints); m != nil {
+					p.Java = m[1]
 				}
 			}
-			if a.Module != "" {
-				hints += "\n" + gradleText(r, path.Join(a.Backend, a.Module))
+			if a.Module != "" && (!regexp.MustCompile("^[A-Za-z0-9_][a-zA-Z0-9_./-]*$").MatchString(a.Module) || javaTool(r, path.Join(a.Backend, a.Module)) != a.Tool) {
+				p.fail("MODULE", a.Module, "找不到指定模块的构建文件")
 			}
-			if m := regexp.MustCompile(`(?:JavaLanguageVersion\.of\(\s*|options\.release\.set\(\s*|VERSION_(?:1_)?|(?:sourceCompatibility|targetCompatibility)\s*=\s*['"]?)(?:1\.)?([0-9]+)`).FindStringSubmatch(hints); m != nil {
-				p.Java = m[1]
+			p.Module = a.Module
+			if p.Module == "" {
+				p.Module = "."
 			}
-		}
-		if a.Module != "" && (!regexp.MustCompile("^[A-Za-z0-9_][a-zA-Z0-9_./-]*$").MatchString(a.Module) || tool(r, path.Join(a.Backend, a.Module)) != a.Tool) {
-			p.fail("MODULE", a.Module, "找不到指定模块的构建文件")
-		}
-		p.Module = a.Module
-		if p.Module == "" {
-			p.Module = "."
-		}
 
-		res := path.Join(a.Backend, a.Module, "src/main/resources")
-		for _, pat := range []string{"application*.yml", "application*.yaml", "application*.properties"} {
-			names, _ := fs.Glob(r.FS(), path.Join(res, pat))
-			for _, n := range names {
-				hints += "\n" + readSmall(r, n)
+			res := path.Join(a.Backend, a.Module, "src/main/resources")
+			for _, pat := range []string{"application*.yml", "application*.yaml", "application*.properties"} {
+				names, _ := fs.Glob(r.FS(), path.Join(res, pat))
+				for _, n := range names {
+					hints += "\n" + readSmall(r, n)
+				}
 			}
+			a.C2C = c2c && a.Backend == "backend" && a.Module == "ruoyi-admin"
 		}
-		a.C2C = c2c && a.Backend == "backend" && a.Module == "ruoyi-admin"
 	}
-	if p.SpringBoot == "" && (strings.Contains(hints, "spring-boot") || strings.Contains(hints, "org.springframework.boot")) {
-		p.SpringBoot = "自动识别"
+	if p.IsJava() {
+		if p.SpringBoot == "" && (strings.Contains(hints, "spring-boot") || strings.Contains(hints, "org.springframework.boot")) {
+			p.SpringBoot = "自动识别"
+		}
+		p.selectJava(o, hints, pomHints)
+		if a.Tool == "gradle" && p.Engine() == "spring" {
+			script := gradleText(r, path.Join(a.Backend, a.Module))
+			a.BootWar = regexp.MustCompile(`(?m)(?:^|[;{\s])(?:id\s*\(?\s*["']war["']|apply\s+plugin\s*:\s*["']war["']|war\s*(?:[;}\n]|$))`).MatchString(regexp.MustCompile(`(?s)/\*.*?\*/|//[^\n]*`).ReplaceAllString(script, ""))
+		}
+		p.Redis = strings.Contains(hints, "redis-client") || strings.Contains(hints, "redis-lettuce") || strings.Contains(hints, "redis.uri") || strings.Contains(hints, "redis.hosts") || strings.Contains(hints, "data-redis") || strings.Contains(hints, "redis:") || strings.Contains(hints, "redis.host")
 	}
-	p.selectJava(o, hints, pomHints)
-	if a.Tool == "gradle" && p.Engine() == "spring" {
-		script := gradleText(r, path.Join(a.Backend, a.Module))
-		a.BootWar = regexp.MustCompile(`(?m)(?:^|[;{\s])(?:id\s*\(?\s*["']war["']|apply\s+plugin\s*:\s*["']war["']|war\s*(?:[;}\n]|$))`).MatchString(regexp.MustCompile(`(?s)/\*.*?\*/|//[^\n]*`).ReplaceAllString(script, ""))
-	}
-	p.Redis = strings.Contains(hints, "redis-client") || strings.Contains(hints, "redis-lettuce") || strings.Contains(hints, "redis.uri") || strings.Contains(hints, "redis.hosts") || strings.Contains(hints, "data-redis") || strings.Contains(hints, "redis:") || strings.Contains(hints, "redis.host")
 	if o.Cache != "" {
 		p.Redis = o.Cache == "on"
 	}
-	if o.Cache == "off" && (strings.Contains(hints, "redis.host") || strings.Contains(hints, "redis:") || strings.Contains(hints, "redis.url") || strings.Contains(hints, "redis.uri")) {
+	if p.IsJava() && o.Cache == "off" && (strings.Contains(hints, "redis.host") || strings.Contains(hints, "redis:") || strings.Contains(hints, "redis.url") || strings.Contains(hints, "redis.uri")) {
 		p.fail("CACHE", ".", "发现 Redis 连接配置，请启用独立缓存或移除外部连接配置")
 	}
-	if regexp.MustCompile(`(?i)jdbc:(?:mariadb|oracle|sqlserver):`).MatchString(hints) {
+	if p.IsJava() && regexp.MustCompile(`(?i)jdbc:(?:mariadb|oracle|sqlserver):`).MatchString(hints) {
 		p.fail("DATABASE", ".", "检测到暂不支持的外部 JDBC 连接，请提供使用独立 MySQL、PostgreSQL、H2 或 SQLite 的演示配置")
 	}
 	if a.C2C && o.Frontend == "" {
@@ -430,13 +476,15 @@ func inspectSingle(root string, o Choices) Project {
 	if !ValidRoute(a.Entry) || p.API != "" && !ValidRoute(p.API) {
 		p.fail("ROUTE", a.Entry, "入口和 API 前缀必须是 / 开头的本地路径")
 	}
-	if o.DB == "" && (strings.Contains(hints, "quarkus-jdbc-mysql") || strings.Contains(hints, "datasources.default.url=jdbc:mysql") || strings.Contains(hints, "quarkus.datasource.db-kind=mysql")) {
-		o.DB = "mysql"
+	if p.IsJava() {
+		if o.DB == "" && (strings.Contains(hints, "quarkus-jdbc-mysql") || strings.Contains(hints, "datasources.default.url=jdbc:mysql") || strings.Contains(hints, "quarkus.datasource.db-kind=mysql")) {
+			o.DB = "mysql"
+		}
+		drivers.source(r, a)
 	}
-	drivers.source(r, a)
 	drivers.resolve(&p, &o, hints)
 	p.findSQL(root, r, o, hints)
-	if p.DBKind == "h2" && p.Engine() == "spring" && drivers.jpa && !drivers.migration && len(p.Scripts) == 0 && !regexp.MustCompile(`(?i)ddl[-_.]?auto|hbm2ddl|schema-generation`).MatchString(hints) {
+	if p.IsJava() && p.DBKind == "h2" && p.Engine() == "spring" && drivers.jpa && !drivers.migration && len(p.Scripts) == 0 && !regexp.MustCompile(`(?i)ddl[-_.]?auto|hbm2ddl|schema-generation`).MatchString(hints) {
 		a.H2AutoSchema = true
 		p.warn("H2_JPA", ".", "已选择独立 H2 文件库，未检测到迁移或建表配置，演示库使用 Hibernate update 保留重启前的数据")
 	}
@@ -454,6 +502,9 @@ func (p *Project) findWeb(r *os.Root, o Choices) {
 	} else if d == "" {
 		var matches []string
 		for _, v := range append(entries(r, "."), ".") {
+			if a.Tool == "node" && v == a.Backend {
+				continue
+			}
 			var pkg struct{ Scripts map[string]string }
 			if json.Unmarshal([]byte(readSmall(r, path.Join(v, "package.json"))), &pkg) == nil && (pkg.Scripts["build"] != "" || pkg.Scripts["build:prod"] != "") {
 				matches = append(matches, v)

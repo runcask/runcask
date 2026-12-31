@@ -21,12 +21,14 @@ func persist(ctx context.Context, c Config, root string, progress, ready func(st
 	if err != nil {
 		return err
 	}
-	c.JavaHome = jvm.Home(p.JVM(), c.JavaHome)
-	if p.Adapt != nil && !jvm.Matches(c.JavaHome, p.JVM()) {
-		return fmt.Errorf("JDK 请检查本机 Java %d 的 release 文件和运行库目录", p.JVM())
+	if p.IsJava() {
+		c.JavaHome = jvm.Home(p.JVM(), c.JavaHome)
+		if p.Adapt != nil && !jvm.Matches(c.JavaHome, p.JVM()) {
+			return fmt.Errorf("JDK 请检查本机 Java %d 的 release 文件和运行库目录", p.JVM())
+		}
 	}
 	withDB, withCache := p.MySQL(), p.Adapt == nil || p.Redis
-	if err = c.resolveFor(withDB, withCache); err != nil {
+	if err = c.resolveForAll(p.IsJava(), withDB, withCache); err != nil {
 		return
 	}
 	unlock, err := locked(root)
@@ -71,6 +73,10 @@ func persist(ctx context.Context, c Config, root string, progress, ready func(st
 		i.app = random()
 		if p.UsesJDBC() {
 			if e = i.initBundleDB(); e != nil {
+				return e
+			}
+		} else if p.UsesManagedSQL() {
+			if e = i.initNativeBundleDB(); e != nil {
 				return e
 			}
 		} else if withDB {
@@ -165,21 +171,37 @@ func persist(ctx context.Context, c Config, root string, progress, ready func(st
 	if e != nil {
 		return e
 	}
-	progress("等待 Java 服务响应")
-	if e = ctx.Err(); e != nil {
-		return e
+	var appProc *child
+	switch {
+	case p.IsPython():
+		progress("等待 Python 服务响应")
+		if e = ctx.Err(); e != nil {
+			return e
+		}
+		appProc, e = i.startPython()
+	case p.IsNode():
+		progress("等待 Node.js 服务响应")
+		if e = ctx.Err(); e != nil {
+			return e
+		}
+		appProc, e = i.startNode()
+	default:
+		progress("等待 Java 服务响应")
+		if e = ctx.Err(); e != nil {
+			return e
+		}
+		appProc, e = i.startJava()
 	}
-	jar, e := i.startJava()
 	if e != nil {
 		return e
 	}
-	defer jar.stop()
+	defer appProc.stop()
 	if p.Adapt == nil {
 		if e = i.checkAPI(); e != nil {
 			return e
 		}
 	}
-	return i.preview(-1, jar, db, cache)
+	return i.preview(-1, appProc, db, cache)
 }
 func schemaHash(sql string) string {
 	prefix := ""

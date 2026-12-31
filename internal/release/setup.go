@@ -175,9 +175,11 @@ func PublishWithSigning(ctx context.Context, bin, bundle, deps, dest string, pro
 	if e = add(launcher, LauncherCurrent); e != nil {
 		return e
 	}
-	jre := jvm.Windows(deps, project.JVM())
-	if e = add(jre, "deps/"+filepath.Base(jre)); e != nil {
-		return e
+	if project.IsJava() {
+		jre := jvm.Windows(deps, project.JVM())
+		if e = add(jre, "deps/"+filepath.Base(jre)); e != nil {
+			return e
+		}
 	}
 	if project.PostgreSQL() {
 		if e = addPostgres(ctx, add); e != nil {
@@ -371,7 +373,7 @@ func expandContext(ctx context.Context, src, out string) error {
 	if e != nil {
 		return e
 	}
-	if e = probe.UnpackContext(ctx, filepath.Join(out, "deps"), rt, &probe.Config{}, project.MySQL(), project.Adapt == nil || project.Redis, project.JVM()); e != nil {
+	if e = probe.UnpackOptionalJavaContext(ctx, filepath.Join(out, "deps"), rt, &probe.Config{}, project.IsJava(), project.MySQL(), project.Adapt == nil || project.Redis, project.JVM()); e != nil {
 		return e
 	}
 	if project.PostgreSQL() {

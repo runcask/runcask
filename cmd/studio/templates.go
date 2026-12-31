@@ -61,7 +61,7 @@ func validateTemplateChoices(c detect.Choices) error {
 	if c.ValidateOptions() != nil || !slices.Contains([]string{"", "mysql", "postgresql", "h2", "sqlite", "none"}, c.DB) ||
 		!slices.Contains([]string{"", "on", "off"}, c.Cache) ||
 		!slices.Contains([]string{"", "keep", "strip"}, c.Prefix) ||
-		!slices.Contains([]string{"", "spring", "http", "quarkus", "micronaut"}, c.Framework) ||
+		!slices.Contains([]string{"", "spring", "http", "quarkus", "micronaut", "fastapi", "flask", "django", "python", "express", "nestjs", "nextjs", "fastify", "node"}, c.Framework) ||
 		!slices.Contains([]string{"", "8", "17", "21", "25"}, c.JVM) ||
 		c.API != "" && !detect.ValidRoute(c.API) || c.Entry != "" && !detect.ValidRoute(c.Entry) ||
 		c.Database != "" && !detect.ValidDatabase(c.Database) {

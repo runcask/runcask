@@ -36,15 +36,22 @@ function tab(id){
 document.querySelectorAll('[data-tab],[data-go]').forEach(b=>b.onclick=()=>tab(b.dataset.tab||b.dataset.go))
 const choiceKeys='Backend Module Frontend Jar DB Database SQL Cache API Entry Prefix JVM Framework Heap Health Routes WebDir DDL UILabels'.split(' ')
 const engine=x=>x?.Adapt?.Framework||(x?.SpringBoot?'spring':'http')
-const engineLabel=x=>({spring:'Spring Boot',quarkus:'Quarkus',micronaut:'Micronaut',http:'Java HTTP'})[engine(x)]
-const runtime=x=>'Java '+(x?.Adapt?.Runtime||17)
+const engineLabel=x=>({spring:'Spring Boot',quarkus:'Quarkus',micronaut:'Micronaut',http:'Java HTTP',fastapi:'FastAPI',flask:'Flask',django:'Django',python:'Python HTTP',express:'Express',nestjs:'NestJS',nextjs:'Next.js',fastify:'Fastify',node:'Node.js HTTP'})[engine(x)]||engine(x)
+const runtime=x=>x?.Adapt?.Tool==='python'?'Python 3':x?.Adapt?.Tool==='node'?'Node.js':'Java '+(x?.Adapt?.Runtime||17)
 function steps(scan,online,central){
  const a=scan.Adapt
  const list=[]
-if(central&&(!a||a.Tool==='maven'))list.push('使用独立的 Maven Central 配置')
+ if(central&&(!a||a.Tool==='maven'))list.push('使用独立的 Maven Central 配置')
  if(!a||a.WebScript&&a.WebScript!=='static'){const mgr=a?.WebManager||'npm';list.push(mgr==='npm'?'npm ci '+(online?'--prefer-offline':'--offline'):mgr+' install · 锁定版本',mgr+' run '+(a?.WebScript||'build:prod'))}
  if(a?.WebScript==='static')list.push('复制静态页面 '+a.Frontend)
- if(a?.Tool==='jar')list.push('检查并复制 '+a.Jar)
+ if(a?.Tool==='python'){
+ list.push('复制 Python 应用 '+(a.Backend||'.')+' · 入口 '+(a.StartFile||'main.py'))
+ list.push('如含 requirements.txt，将依赖安装至 python-deps'+(online?'':'（离线模式）'))
+ }else if(a?.Tool==='node'){
+ if(a.NodeManager)list.push(a.NodeManager+' install'+(online?'':' --offline'))
+ if(a.NodeBuild)list.push((a.NodeManager||'npm')+' run '+a.NodeBuild)
+ list.push('收集 Node.js 应用 · 入口 '+(a.StartFile||'server.js'))
+ }else if(a?.Tool==='jar')list.push('检查并复制 '+a.Jar)
  else if(a?.Tool==='gradle'){
  const task=({spring:a.BootWar?'bootWar':'bootJar',quarkus:'quarkusBuild',micronaut:'shadowJar'})[engine(scan)]||'build'
  const wrapperCmd=/Win/i.test(navigator.platform||navigator.userAgent||'')?'gradlew.bat':'sh gradlew'
@@ -60,7 +67,7 @@ if(central&&(!a||a.Tool==='maven'))list.push('使用独立的 Maven Central 配�
 const dbLabel=x=>({postgresql:'PostgreSQL 17',h2:'H2',sqlite:'SQLite'})[x?.DBKind]||'MySQL 8.4'
 function describe(scan){
  const a=scan.Adapt
- const plan=[(a?.Tool||'maven').toUpperCase(),a?.Jar||[a?.Backend||'backend',scan.Module].filter(v=>v&&v!=='.').join('/')||'根目录',runtime(scan)]
+ const plan=[(a?.Tool||'maven').toUpperCase(),a?.Jar||a?.StartFile||[a?.Backend||'backend',scan.Module].filter(v=>v&&v!=='.').join('/')||'根目录',runtime(scan)]
  plan.push(engineLabel(scan)+(engine(scan)==='spring'&&scan.SpringBoot?' '+scan.SpringBoot:''))
  const web=a&&!a.Frontend?'后端直接提供页面或接口':(a?.Frontend||'frontend')+' · '+(a?.WebScript||'build:prod')+' · '+scan.API+(a&&!a.Strip?' 保留前缀':' 去掉前缀')
  const services=(scan.Services||[]).map(s=>'服务 '+s.Name+'  ·  '+s.Tool+'  ·  '+(s.Route||'内部访问')+'  ·  健康检查 '+s.Health+(s.DependsOn?.length?'  ·  依赖 '+s.DependsOn.join('、'):''))
@@ -74,7 +81,11 @@ const builtins=[
  ['Gradle 计数器 · H2',{Framework:'http',DB:'h2',SQL:'seeds/visits.sql',Cache:'off'}],
  ['Java HTTP · 无数据库',{Framework:'http',DB:'none',Cache:'off'}],
  ['Micronaut · Java 17',{JVM:'17',Framework:'micronaut'}],
- ['Quarkus · Java 21',{JVM:'21',Framework:'quarkus'}]
+ ['Quarkus · Java 21',{JVM:'21',Framework:'quarkus'}],
+ ['Python · FastAPI + SQLite',{Framework:'fastapi',DB:'sqlite',Cache:'off'}],
+ ['Python · HTTP + SQLite',{Framework:'python',DB:'sqlite',Cache:'off'}],
+ ['Node.js · Express + SQLite',{Framework:'express',DB:'sqlite',Cache:'off'}],
+ ['Node.js · HTTP 无数据库',{Framework:'node',DB:'none',Cache:'off'}]
 ].map(([Name,Choices])=>({Name,Choices,builtin:true}))
 const patterns=()=>[...builtins,...(current.Book.Templates||[])]
 const chosenTemplate=()=>patterns()[Number($('templateList').value)]
@@ -288,7 +299,7 @@ function library(x,p){
  if(!await discard()||!await ask('切换到 '+item.Version+'？','将恢复这次构建的 Java、框架、导入和启动设置。已有应用数据会先备份，源码和数据内容保持原样。'))return
  if(p.ID===current.Book.Active&&await api('selectBuild',item.Name)){edit();toast(current.Message)}
  },x.Busy)
- line('revisions','v'+item.Version+' · Java '+item.Java+' · '+item.Engine,item.When+'　'+item.Name,selected?make('span','当前版本','tag good'):switcher)
+ line('revisions','v'+item.Version+(item.Java?' · Java '+item.Java:'')+' · '+item.Engine,item.When+'　'+item.Name,selected?make('span','当前版本','tag good'):switcher)
  }
  if(allRevs.length>10){
  const more=make('div','','actions minor')
@@ -307,7 +318,7 @@ function dashboard(x,p){
  stages[0].dataset.state=!scan?'wait':issues.length?'warn':'done'
  stages[1].dataset.state=!checks.length?'wait':missing.length?'warn':'done'
  stages[2].dataset.state=x.NeedsBuild?(p.Build?'warn':'wait'):'done'
- text('sourceState',!scan?'等待扫描':issues.length?issues.length+' 项需处理':({gradle:'Gradle',jar:'JAR',maven:'Maven'})[scan.Adapt?.Tool]||'Maven')
+ text('sourceState',!scan?'等待扫描':issues.length?issues.length+' 项需处理':({gradle:'Gradle',jar:'JAR',maven:'Maven',python:'Python',node:'Node.js'})[scan.Adapt?.Tool]||'Maven')
  text('toolsState',checks.length?(checks.length-missing.length)+' / '+checks.length+' 项可用':'尚未检查')
  const item=p.Exports?.[0]
  hide('findPackage',!item)
@@ -426,7 +437,8 @@ function render(x){
  text('scanState',ok?(scan.Scripts||[]).length+' 项 SQL':'请处理下方提示')
  text('buildState',p.Online?'允许下载缺失依赖':'离线 · 使用本机缓存')
  const kit=x.NeedsBuild?scan:rt
- text('kit',!kit||x.NeedsBuild&&!ok?'请先检查识别结果。':(p.Full?'完整运行库':'按需精简')+'　'+[runtime(kit),kit.DBKind?dbLabel(kit)+(kit.DBKind==='postgresql'?' 服务与 JDBC':' JDBC'):'',p.Full?'MySQL 8.4':kit.Database&&!kit.DBKind?'MySQL 8.4 精简版':'',p.Full||kit.Redis?'Garnet + .NET':''].filter(Boolean).join('  +  '))
+ const isPoly=kit?.Adapt?.Tool==='python'||kit?.Adapt?.Tool==='node'
+ text('kit',!kit||x.NeedsBuild&&!ok?'请先检查识别结果。':(p.Full?'完整运行库':'按需精简')+'　'+[runtime(kit),kit.DBKind?dbLabel(kit)+(isPoly?'':kit.DBKind==='postgresql'?' 服务与 JDBC':' JDBC'):'',p.Full?'MySQL 8.4':kit.Database&&!kit.DBKind?'MySQL 8.4 精简版':'',p.Full||kit.Redis?'Garnet + .NET':''].filter(Boolean).join('  +  '))
  const size=x.Estimate
  const mb=n=>(n/1000000).toFixed(1)+' MB'
  text('estimate',!kit||x.NeedsBuild&&!ok||!size?'':size.Missing?.length?'组件缺失或无法读取 · '+size.Missing.join('、'):(size.HasBundle?'压缩前预计约 ':'启动器和运行库约 ')+mb(size.Bytes)+(size.HasBundle?'':'，应用大小待构建')+(size.Saved>0?'　相比完整运行库节省约 '+mb(size.Saved):''))

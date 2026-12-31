@@ -1,0 +1,5 @@
+CREATE TABLE visits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    note TEXT NOT NULL
+);
+INSERT INTO visits (note) VALUES ('seed');

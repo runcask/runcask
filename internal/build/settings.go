@@ -72,6 +72,9 @@ func CheckSettings(bundle string) error {
 	if err != nil {
 		return err
 	}
+	if !p.IsJava() {
+		return checkPolyglotBundle(bundle, p)
+	}
 	if p.Adapt != nil && !p.Adapt.C2C {
 		file := filepath.Join(bundle, "app.jar")
 		if _, err := entryClass(file, p.JVM()); err != nil {

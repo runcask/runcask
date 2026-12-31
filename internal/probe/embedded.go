@@ -46,6 +46,10 @@ func TrialEmbedded(ctx context.Context, c Config, p detect.SQLPreview, files []d
 		return nil, e
 	}
 	defer os.RemoveAll(dir)
+	if p.Tool == "python" || p.Tool == "node" {
+		i := instance{ctx: ctx, dir: dir, cfg: c, app: random(), master: random(), project: detect.Project{DBKind: p.DBKind, Database: p.Database, Adapt: &detect.Plan{Tool: p.Tool}}}
+		return i.initNativeDB(files, false)
+	}
 	c.JavaHome = jvm.Home(p.JVM, c.JavaHome)
 	i := instance{ctx: ctx, dir: dir, cfg: c, app: random(), master: random(), project: detect.Project{DBKind: p.DBKind, Database: p.Database}}
 	return i.initEmbedded(jvm.Portable(), files, false)

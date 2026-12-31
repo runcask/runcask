@@ -58,9 +58,12 @@ func adaptBuild(ctx context.Context, root, tmp string, p detect.Project, o Optio
 	if !p.Ready() {
 		return rep, errors.New("SCAN 请先处理项目识别问题")
 	}
-	home := jvm.Home(p.JVM(), "")
-	if a.Tool != "jar" && !jvm.Matches(home, p.JVM()) {
-		return rep, fmt.Errorf("JDK 缺少 Java %d，请检查项目运行库与 JDK 路径", p.JVM())
+	home := ""
+	if p.IsJava() {
+		home = jvm.Home(p.JVM(), "")
+		if a.Tool != "jar" && !jvm.Matches(home, p.JVM()) {
+			return rep, fmt.Errorf("JDK 缺少 Java %d，请检查项目运行库与 JDK 路径", p.JVM())
+		}
 	}
 	src := filepath.Join(tmp, "source")
 	back := filepath.Join(src, "server")
@@ -155,7 +158,7 @@ func adaptBuild(ctx context.Context, root, tmp string, p detect.Project, o Optio
 		if dir == front && o.Offline && a.Manager() == "pnpm" {
 			cmd.Env = append(cmd.Env, "COREPACK_ENABLE_NETWORK=0")
 		}
-		if dir == back {
+		if dir == back && p.IsJava() && home != "" {
 			cmd.Env = append(cmd.Env, "JAVA_HOME="+home, "PATH="+filepath.Join(home, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
 		}
 		if err := runCommandLog(ctx, cmd, code, o.LogFile); err != nil {
@@ -227,6 +230,18 @@ func adaptBuild(ctx context.Context, root, tmp string, p detect.Project, o Optio
 		if e = copyTree(ctx, web, filepath.Join(dest, "web"), false); e != nil {
 			return rep, e
 		}
+	}
+	if p.IsPython() {
+		if e = buildPythonBundle(ctx, back, dest, &rep, p, o, run); e != nil {
+			return rep, e
+		}
+		return rep, nil
+	}
+	if p.IsNode() {
+		if e = buildNodeBundle(ctx, back, dest, &rep, p, o, run); e != nil {
+			return rep, e
+		}
+		return rep, nil
 	}
 	o.mark(4, "准备 Java 可执行文件")
 	jar := filepath.Join(src, "app.jar")

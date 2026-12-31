@@ -96,7 +96,7 @@ func runDoctor(args []string) int {
 	opts := flag.NewFlagSet("doctor", flag.ContinueOnError)
 	var choices detect.Choices
 	opts.StringVar(&choices.JVM, "java", "", "8、17、21、25，默认自动识别")
-	opts.StringVar(&choices.Framework, "framework", "", "spring、quarkus、micronaut 或 http")
+	opts.StringVar(&choices.Framework, "framework", "", "spring、quarkus、micronaut、http、fastapi、flask、django、python、express、nestjs、nextjs、fastify 或 node")
 	opts.StringVar(&choices.Backend, "backend", "", "后端目录")
 	opts.StringVar(&choices.Module, "module", "", "启动模块")
 	opts.StringVar(&choices.Frontend, "frontend", "", "前端目录或 none")
@@ -221,15 +221,31 @@ func runDoctor(args []string) int {
 			}
 		} else {
 			a := p.Adapt
-			needJDK := a == nil || a.Tool != "jar"
+			needJDK := p.IsJava() && (a == nil || a.Tool != "jar")
 			var tools []string
 			if a == nil || (a.WebScript != "" && a.WebScript != "static") {
 				tools = append(tools, "node", a.Manager())
 			}
-			if a == nil || a.Tool == "maven" {
-				tools = append(tools, "mvn")
-			} else if a.Tool == "gradle" && (!a.Wrapper || !*online) {
-				tools = append(tools, "gradle")
+			if p.IsJava() {
+				if a == nil || a.Tool == "maven" {
+					tools = append(tools, "mvn")
+				} else if a.Tool == "gradle" && (!a.Wrapper || !*online) {
+					tools = append(tools, "gradle")
+				}
+			} else if p.IsPython() {
+				pyExe := jvm.FindPython()
+				fix := "brew install python"
+				if runtime.GOOS == "windows" {
+					fix = "请安装 Python 3 并加入系统 PATH（如 winget install Python.Python.3.12）"
+				}
+				add("构建", "Python 3", pyExe, pyExe != "", "", fix)
+			} else if p.IsNode() {
+				if !slices.Contains(tools, "node") {
+					tools = append(tools, "node")
+				}
+				if a.NodeManager != "" && !slices.Contains(tools, a.NodeManager) {
+					tools = append(tools, a.NodeManager)
+				}
 			}
 			for _, svc := range p.Services {
 				if svc.Tool != "jar" {
@@ -242,7 +258,9 @@ func runDoctor(args []string) int {
 					tools = append(tools, "gradle")
 				}
 			}
-			checkLocalJDK(p.JVM(), needJDK)
+			if p.IsJava() {
+				checkLocalJDK(p.JVM(), needJDK)
+			}
 			for _, tool := range tools {
 				bin := tool
 				fix := "brew install " + tool
@@ -312,7 +330,9 @@ func runDoctor(args []string) int {
 					}
 				}
 			}
-			checkWinJRE(p.JVM())
+			if p.IsJava() {
+				checkWinJRE(p.JVM())
+			}
 			if *full || p.MySQL() {
 				checkWinDep("mysql.zip")
 				if runtime.GOOS == "windows" {
