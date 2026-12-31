@@ -53,6 +53,10 @@ def create(destination, lite=False):
             "bin/setup-stub.exe",
             "PORTABLE.md",
         ]
+        for mac_bin in ("bin/studio", "bin/studio-darwin-arm64"):
+            if (BASE / mac_bin).is_file() and not (BASE / mac_bin).is_symlink():
+                files.append(mac_bin)
+                break
         if not lite:
             files.extend([
                 "Windows-C2C/deps/jre.zip",

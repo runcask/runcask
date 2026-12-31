@@ -418,6 +418,49 @@ func (s *studio) produceMode(ctx context.Context, action, id string, sign bool) 
 	if e := ctx.Err(); e != nil {
 		return e
 	}
+	if action == "exportMacOS" {
+		name := p.Title + "-" + p.Version + "-" + stamp + "-macOS.zip"
+		dest := filepath.Join(s.output, name)
+		jreDir := ""
+		if p.Full && runtime.GOOS == "darwin" {
+			if rt, err := build.ProjectAt(bundle); err == nil {
+				if h := jvm.Home(rt.JVM(), s.cfg.JavaHome); jvm.Matches(h, rt.JVM()) {
+					jreDir = h
+				}
+			}
+		}
+		if e := release.PublishMacOS(ctx, filepath.Join(s.base, "bin"), bundle, dest, p.Product, p.Icon, jreDir, func(step int, label string) { s.progress(offset+step, label) }); e != nil {
+			return e
+		}
+		b, e := os.ReadFile(dest + ".sha256")
+		if e != nil {
+			return fmt.Errorf("EXPORT_CHECK macOS 应用包已生成，无法读取校验文件。%w", e)
+		}
+		sum, suffix, ok := strings.Cut(string(b), "  ")
+		if _, err := hex.DecodeString(sum); !ok || err != nil || len(sum) != 64 || suffix != name+"\n" {
+			return errors.New("EXPORT_CHECK macOS 应用包已生成，校验文件已变化，未写入导出记录")
+		}
+		st, e := os.Stat(dest)
+		if e != nil {
+			return e
+		}
+		c = c.copy()
+		p = c.current()
+		s.Lock()
+		pubStatus := s.loadPublication()
+		p.Exports = append([]artifact{{Name: name, Digest: sum, Bytes: st.Size(), When: time.Now().Format("2006-01-02 15:04")}}, slices.Clone(p.Exports)...)
+		p.Exports = pruneMissingExportsStatus(p.Exports, s.output, pubStatus)
+		if e = s.save(c); e != nil {
+			s.Unlock()
+			return fmt.Errorf("macOS 应用包已生成，记录保存失败 %w", e)
+		}
+		s.v.Book = c
+		s.v.Last = dest
+		s.v.Orphans = s.scanOrphans()
+		s.noteLocked("macOS 独立应用包和校验文件已生成")
+		s.Unlock()
+		return nil
+	}
 	name := p.Title + "-" + p.Version + "-" + stamp + "-Setup.exe"
 	dest := filepath.Join(s.output, name)
 	if e := release.PublishWithSigning(ctx, filepath.Join(s.base, "bin"), bundle, filepath.Join(s.base, "Windows-C2C/deps"), dest, p.Product, p.Icon, p.Full, sign, func(step int, label string) { s.progress(offset+step, label) }); e != nil {

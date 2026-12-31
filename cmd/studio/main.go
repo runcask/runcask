@@ -20,6 +20,7 @@ import (
 	"runcask/internal/audit"
 	"runcask/internal/build"
 	"runcask/internal/detect"
+	"runcask/internal/jvm"
 	"runcask/internal/probe"
 	"runcask/internal/release"
 	"runcask/internal/update"
@@ -57,7 +58,7 @@ type view struct {
 	BackupCheck                                             *probe.BackupCheck
 	RecoveryID                                              string
 	Interrupted                                             bool
-	CanSign                                                 bool
+	CanSign, CanExportMacOS                                 bool
 	Brand                                                   release.Branding
 	Install                                                 []string
 	CorruptInstall                                          []string
@@ -260,7 +261,7 @@ func (s *studio) work(ctx context.Context, in request) error {
 		return s.checkOne(ctx, id, true)
 	case "verifyExport":
 		return s.verifyExport(ctx, id)
-	case "scan", "build", "export", "publish":
+	case "scan", "build", "export", "exportMacOS", "publish":
 		if s.v.Mode != "builder" {
 			return errors.New("接收端不提供源码构建")
 		}
@@ -413,7 +414,7 @@ func (s *studio) dispatch(in request) error {
 				id = "full-" + id
 			}
 		}
-	} else if action == "retire" || action == "installTools" || action == "auditSource" || action == "auditBundle" || action == "choose" || action == "publish" || action == "verifyExport" || action == "verifyAll" || action == "repairChecksum" || action == "publishFeed" {
+	} else if action == "retire" || action == "installTools" || action == "auditSource" || action == "auditBundle" || action == "choose" || action == "publish" || action == "exportMacOS" || action == "verifyExport" || action == "verifyAll" || action == "repairChecksum" || action == "publishFeed" {
 		return errors.New("接收端不支持此操作")
 	}
 	if action == "recoverData" {
@@ -425,11 +426,11 @@ func (s *studio) dispatch(in request) error {
 	if (action == "restore" || action == "verifyBackup") && (s.cfg.Bundle == "" || id == "") {
 		return errors.New("请先选择应用版本和备份")
 	}
-	name := map[string]string{"retire": "正在核对旧产物", "recoverData": "正在找回原数据", "verifyBackup": "正在校验备份", "installTools": "配置开发工具", "auditSource": "检查源码中的敏感信息", "auditBundle": "检查已构建资源", "verifyExport": "校验安装包", "publishFeed": "生成签名更新清单", "verifyAll": "批量校验安装包", "repairChecksum": "补写校验文件", "choose": "选择目录", "publish": "构建并导出", "start": "启动中", "reset": "重置中", "restore": "恢复中", "backup": "备份中", "scan": "扫描中", "build": "构建中", "export": "打包中"}[action]
+	name := map[string]string{"retire": "正在核对旧产物", "recoverData": "正在找回原数据", "verifyBackup": "正在校验备份", "installTools": "配置开发工具", "auditSource": "检查源码中的敏感信息", "auditBundle": "检查已构建资源", "verifyExport": "校验安装包", "publishFeed": "生成签名更新清单", "verifyAll": "批量校验安装包", "repairChecksum": "补写校验文件", "choose": "选择目录", "publish": "构建并导出", "start": "启动中", "reset": "重置中", "restore": "恢复中", "backup": "备份中", "scan": "扫描中", "build": "构建中", "export": "打包中", "exportMacOS": "导出 macOS 应用"}[action]
 	if name == "" {
 		return errors.New("无效操作")
 	}
-	if action == "export" && s.v.NeedsBuild {
+	if (action == "export" || action == "exportMacOS") && s.v.NeedsBuild {
 		return errors.New("请先成功构建扫描的源码")
 	}
 
@@ -439,7 +440,7 @@ func (s *studio) dispatch(in request) error {
 	ctx, cancel := context.WithCancel(s.ctx)
 	s.v.CancelID = ""
 	switch action {
-	case "backup", "restore", "reset", "build", "publish", "export", "start", "verifyExport", "repairChecksum", "verifyAll", "publishFeed", "auditSource", "auditBundle", "verifyBackup":
+	case "backup", "restore", "reset", "build", "publish", "export", "exportMacOS", "start", "verifyExport", "repairChecksum", "verifyAll", "publishFeed", "auditSource", "auditBundle", "verifyBackup":
 		s.enableCancel(cancel)
 	}
 	s.v.Busy = true
@@ -462,7 +463,7 @@ func (s *studio) dispatch(in request) error {
 	s.v.Task = action
 	s.v.Stage = name
 	s.v.Step = 0
-	s.v.Total = map[string]int{"installTools": len(s.v.Install), "publishFeed": 2, "build": 6, "export": 5, "publish": 11}[action]
+	s.v.Total = map[string]int{"installTools": len(s.v.Install), "publishFeed": 2, "build": 6, "export": 5, "exportMacOS": 5, "publish": 11}[action]
 	if action == "verifyAll" {
 		s.v.Total = len(s.v.Book.current().Exports)
 	}
@@ -557,7 +558,6 @@ func main() {
 	s.v.Title = release.DefaultProduct().Title
 	s.v.Mode = mode
 	if mode == "desktop" {
-		s.root = filepath.Dir(base)
 		product, err := release.InstalledProduct(base)
 		if err != nil {
 			panic(err)
@@ -565,9 +565,36 @@ func main() {
 		s.v.Brand = product.Brand
 		s.v.Title = product.Title
 		s.v.Version = product.Version
+		if runtime.GOOS == "windows" {
+			s.root = filepath.Dir(base)
+			s.v.CacheEngine = "Garnet 2.2"
+			s.cfg = probe.Config{Bundle: filepath.Join(base, "app"), JavaHome: filepath.Join(base, "runtime/java"), MySQLHome: filepath.Join(base, "runtime/mysql"), Cache: filepath.Join(base, "runtime/garnet/GarnetServer.exe"), Garnet: true, Dotnet: filepath.Join(base, "runtime/dotnet")}
+		} else {
+			if d := os.Getenv("RUNCASK_DATA"); d != "" {
+				s.root = d
+			} else if d := os.Getenv("P2A_DATA"); d != "" {
+				s.root = d
+			} else {
+				home, _ := os.UserHomeDir()
+				s.root = filepath.Join(home, "Library", "Application Support", "Runcask-Apps", product.ID)
+			}
+			s.v.CacheEngine = "Redis"
+			javaHome := filepath.Join(base, "runtime", "java")
+			if regular(filepath.Join(javaHome, "Contents", "Home", "bin", "java")) {
+				javaHome = filepath.Join(javaHome, "Contents", "Home")
+			}
+			if !regular(filepath.Join(javaHome, "bin", "java")) {
+				javaHome = jvm.Home(17, "")
+			}
+			s.cfg = probe.Config{Bundle: filepath.Join(base, "app"), JavaHome: javaHome}
+			s.discover()
+			if rt, err := build.ProjectAt(s.cfg.Bundle); err == nil && !jvm.Matches(s.cfg.JavaHome, rt.JVM()) {
+				if h := jvm.Home(rt.JVM(), ""); jvm.Matches(h, rt.JVM()) {
+					s.cfg.JavaHome = h
+				}
+			}
+		}
 		s.v.DataDir = s.root
-		s.v.CacheEngine = "Garnet 2.2"
-		s.cfg = probe.Config{Bundle: filepath.Join(base, "app"), JavaHome: filepath.Join(base, "runtime/java"), MySQLHome: filepath.Join(base, "runtime/mysql"), Cache: filepath.Join(base, "runtime/garnet/GarnetServer.exe"), Garnet: true, Dotnet: filepath.Join(base, "runtime/dotnet")}
 		s.loadRuntime()
 	} else {
 		s.root = builderDataRoot()
@@ -598,6 +625,7 @@ func main() {
 			s.v.CacheEngine = "Garnet 2.2"
 		}
 		s.v.CanSign = release.SigningReady()
+		s.v.CanExportMacOS = release.HasMacLauncher(filepath.Join(base, "bin"))
 
 		if v := os.Getenv("P2A_C2C"); v != "" {
 			s.v.Source = v
@@ -853,9 +881,11 @@ func main() {
 		}
 		stopTray := startTray(trayTitle, trayIcon, func() { gate.Lock(); link := gate.origin + gate.ticket; gate.Unlock(); open(link) }, s.quitFromTray)
 		defer stopTray()
-		if s.v.Mode == "desktop" {
+		if s.v.Mode == "desktop" && os.Getenv("P2A_AUTO_START") != "0" {
 			s.do("start", "")
 		}
+	} else if s.v.Mode == "desktop" && os.Getenv("P2A_AUTO_START") != "0" {
+		s.do("start", "")
 	}
 	<-s.ctx.Done()
 	for {

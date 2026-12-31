@@ -52,4 +52,22 @@ func TestResolveStudioModeDesktopVsBuilder(t *testing.T) {
 	if mode3 != "builder" || base3 != dist {
 		t.Fatalf("expected builder mode rooted at %s, got mode=%q base=%q", dist, mode3, base3)
 	}
+
+	// 4. Exported macOS standalone .app bundle layout: Contents/MacOS/Runcask + Contents/Resources/app/manifest.json -> desktop mode!
+	macApp := filepath.Join(t.TempDir(), "Demo.app")
+	macExecDir := filepath.Join(macApp, "Contents", "MacOS")
+	macResDir := filepath.Join(macApp, "Contents", "Resources")
+	if err := os.MkdirAll(macExecDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(macResDir, "app"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(macResDir, "app", "manifest.json"), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	mode4, base4 := resolveStudioMode(macExecDir, nil)
+	if mode4 != "desktop" || base4 != macResDir {
+		t.Fatalf("expected macOS .app desktop mode at %s, got mode=%q base=%q", macResDir, mode4, base4)
+	}
 }

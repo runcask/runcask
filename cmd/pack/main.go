@@ -17,7 +17,9 @@ func main() {
 		}
 		return
 	}
-	dest := flag.String("dest", "C2C-Setup.exe", "新的 Windows x64 安装包路径")
+	target := flag.String("target", "windows", "目标安装包平台：windows 或 macos")
+	macJRE := flag.String("mac-jre", "", "导出 macOS 应用包时可选内嵌的 macOS JRE/JDK 目录")
+	dest := flag.String("dest", "C2C-Setup.exe", "新的安装包路径（Windows 为 .exe，macOS 为 .zip）")
 	bundle := flag.String("bundle", release.Demo("."), "已清理配置的构建目录")
 	p := release.DefaultProduct()
 	flag.StringVar(&p.Title, "title", p.Title, "安装器与工作台显示名称")
@@ -27,12 +29,27 @@ func main() {
 	flag.StringVar(&p.Brand.Welcome, "welcome", "", "安装欢迎语")
 	flag.StringVar(&p.Brand.Splash, "splash", "", "启动画面文案")
 	flag.StringVar(&p.Brand.Accent, "accent", "", "品牌色 #RRGGBB")
-	icon := flag.String("icon", "", "桌面快捷方式使用的正方形 PNG")
+	icon := flag.String("icon", "", "应用图标（正方形 PNG）")
 	full := flag.Bool("full", false, "包含完整运行库")
 	sign := flag.Bool("sign", false, "使用已配置的 Authenticode 证书签名并校验")
 	flag.Parse()
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
+	if *target == "macos" {
+		if *dest == "C2C-Setup.exe" {
+			*dest = "App-macOS.zip"
+		}
+		if e := release.PublishMacOS(ctx, "bin", *bundle, *dest, p, *icon, *macJRE, func(n int, name string) { fmt.Printf("[%d/5] %s\n", n, name) }); e != nil {
+			fmt.Fprintln(os.Stderr, e)
+			os.Exit(1)
+		}
+		fmt.Println("已生成并校验 macOS 独立应用包", *dest)
+		return
+	}
+	if *target != "windows" {
+		fmt.Fprintln(os.Stderr, "不支持的目标平台（仅支持 windows 或 macos）：", *target)
+		os.Exit(2)
+	}
 	if e := release.PublishWithSigning(ctx, "bin", *bundle, "Windows-C2C/deps", *dest, p, *icon, *full, *sign, func(n int, name string) { fmt.Printf("[%d/5] %s\n", n, name) }); e != nil {
 		fmt.Fprintln(os.Stderr, e)
 		os.Exit(1)

@@ -1,4 +1,4 @@
-# Runcask 1.6.1 试用指南
+# Runcask 1.7.0 试用指南
 
 工作台现已同时支持 **macOS（Apple 芯片 / Intel 通用二进制，macOS 13+）** 与 **Windows 10/11 x64** 作为打包构建端，均可将可信 Java 项目构建并打包成 Windows x64 单文件 `.exe` 安装包。接收方在 Windows 安装时会解压程序和运行库，启动后在本机运行真实服务，数据库写入留在接收方电脑上。Mac 端已在 Apple Silicon 上完成全流程测试；Windows 打包端与接收端均待在真实 Windows 10/11 电脑完成实机验证。
 

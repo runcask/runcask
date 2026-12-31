@@ -2,6 +2,13 @@
 
 All notable changes to **Runcask** are documented in this file.
 
+## v1.7.0 (2026-12-31)
+
+- **Dual-Target Export (Windows `.exe` + macOS `.app.zip`)**: Both macOS and Windows workbenches can now export standalone macOS `.app.zip` bundles (`pack -target macos` or Studio's 「导出 macOS 应用」button) alongside Windows x64 single-file `.exe` installers.
+- **Pure-Go macOS `.app` & `.icns` Packager (`internal/release/macos.go`, `internal/artwork/ICNS`)**: Generates standards-compliant macOS `.app` bundles (`Info.plist`, custom or vector `Runcask.icns`, validated Mach-O launcher with `0755` ZIP permissions, audited `app/` payload, optional embedded macOS JRE, and `.sha256` checksum) purely in Go stdlib—verified on both macOS and Windows CI runners.
+- **macOS Receiver Mode (`desktop`)**: Exported `.app` bundles auto-detect `Contents/Resources/app/manifest.json`, store persistent data cleanly in `~/Library/Application Support/Runcask-Apps/<project-id>`, auto-discover bundled or local macOS JRE/DB/Redis, and start the app automatically.
+- **Windows Cross-Compilation of macOS Launcher**: `tools/build-windows.ps1` cross-compiles `bin/studio-darwin-arm64` and `tools/win-release.py` bundles it so Windows workbenches can export macOS `.app.zip` packages out of the box.
+
 ## v1.6.1 (2026-12-31)
 
 - **Native Dual-Platform CI & Automated Releases**: Added GitHub Actions workflows (`.github/workflows/ci.yml` & `.github/workflows/release.yml`) running tests, static checks, clean builds, and portable Lite packaging on both `macos-latest` and `windows-latest`.

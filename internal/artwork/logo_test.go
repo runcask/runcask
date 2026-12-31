@@ -60,3 +60,28 @@ func TestICO(t *testing.T) {
 		t.Fatalf("expected transparent macOS Dock margin in MacLogo, got alpha=%d", padA)
 	}
 }
+
+func TestICNS(t *testing.T) {
+	b, err := ICNS("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b) < 16 || string(b[:4]) != "icns" || int(binary.BigEndian.Uint32(b[4:8])) != len(b) {
+		t.Fatalf("invalid default ICNS header: len=%d magic=%q", len(b), string(b[:4]))
+	}
+	p := filepath.Join(t.TempDir(), "custom.png")
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 128, 128))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, buf.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	custom, err := ICNS(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(custom) < 16 || string(custom[:4]) != "icns" || int(binary.BigEndian.Uint32(custom[4:8])) != len(custom) {
+		t.Fatalf("invalid custom ICNS header: len=%d", len(custom))
+	}
+}

@@ -29,8 +29,14 @@ try {
     go build -trimpath -buildvcs=false -ldflags="-s -w -H=windowsgui" -o "bin\studio.exe" ".\cmd\studio"
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-    Write-Host "[4/4] Building bin\setup-stub.exe (Windows installer stub) ..."
+    Write-Host "[4/5] Building bin\setup-stub.exe (Windows installer stub) ..."
     go build -trimpath -buildvcs=false -ldflags="-s -w -H=windowsgui" -o "bin\setup-stub.exe" ".\cmd\setup"
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    Write-Host "[5/5] Cross-compiling bin\studio-darwin-arm64 (macOS app launcher for macOS export) ..."
+    $env:GOOS = "darwin"
+    $env:GOARCH = "arm64"
+    go build -trimpath -buildvcs=false -ldflags="-s -w" -o "bin\studio-darwin-arm64" ".\cmd\studio"
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     Remove-Item Env:GOOS -ErrorAction SilentlyContinue

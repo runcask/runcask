@@ -20,6 +20,10 @@ func resolveStudioMode(exeDir string, args []string) (mode, base string) {
 	if !forceBuilder && regular(filepath.Join(exeDir, "app", "manifest.json")) {
 		return "desktop", exeDir
 	}
+	macResources := filepath.Join(filepath.Dir(exeDir), "Resources")
+	if !forceBuilder && regular(filepath.Join(macResources, "app", "manifest.json")) {
+		return "desktop", macResources
+	}
 	return "builder", resolveBuilderBase(exeDir)
 }
 

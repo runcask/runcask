@@ -266,7 +266,7 @@ function library(x,p){
  const actions=make('div','','actions')
  if(check)actions.append(make('span',check.When+' · '+check.Label,'tag '+(check.Valid?'good':'bad')))
  actions.append(btn('校验',()=>api('verifyExport',entry.Name),x.Busy),btn('定位文件',()=>api('revealExport',entry.Name),x.Busy),btn('复制 SHA-256',()=>copy(entry.Digest)))
- actions.append(btn('生成更新清单',async()=>{
+ if(entry.Name.endsWith('.exe'))actions.append(btn('生成更新清单',async()=>{
  if(await ask('为「'+p.Title+'」生成更新清单？',entry.Name+'\n先核对原始导出记录。首次使用将为此项目创建本地私钥，以后沿用。更高版本将替换原清单。仅在本机生成文件，不会上传。')&&current.Book.Active===p.ID)
  api('publishFeed',entry.Name,{ConfirmedDigest:entry.Digest})
  },x.Busy))
@@ -436,6 +436,8 @@ function render(x){
  $('space').classList.toggle('err',!!low)
  text('payload','当前版本为 '+shortName(p)+(x.NeedsBuild?'，请先构建。':'。导出当前版本使用已保存的构建。修改源码或 SQL 后请重新构建。'))
  $('export').disabled=x.Busy||x.NeedsBuild||!!size?.Missing?.length||!!low
+ hide('exportMacOS',!x.CanExportMacOS)
+ $('exportMacOS').disabled=x.Busy||x.NeedsBuild
  $('build').disabled=x.Busy||!ok
  $('publish').disabled=x.Busy||!ok||!!(x.NeedsBuild&&(low||size?.Missing?.length))
  hide('report',!p.Build||p.Build==='demo');hide('defaults',!x.HasDemo||p.ID!=='C2C'||p.Build==='demo'&&!x.NeedsBuild)
@@ -523,6 +525,7 @@ function api(Action='',ID='',extra={}){
 }
 for(const id of ['folder','show','start','stop','backup','export','report','refresh','scan','choose'])on(id,()=>api(id))
 on('export',()=>{if(dirty){tab('projects');toast('请先保存或取消项目设置');return}api('export','',{Sign:$('sign').checked})})
+on('exportMacOS',()=>{if(dirty){tab('projects');toast('请先保存或取消项目设置');return}api('exportMacOS')})
 window.assignFolder=setFolder
 window.assignSQL=paths=>{
  const field=$('SQL')

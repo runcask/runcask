@@ -153,12 +153,12 @@
 </div><p class="err note" id="formError" hidden></p>
 <div class="actions"><button class="primary" id="save">保存设置</button><button id="cancel" type="button">取消修改</button></div>
 </form></section></article>
-<article id="pack"><section><div class="row"><div class="grow"><small>Windows x64 安装包</small><h2 id="packName"></h2></div><button class="textBtn" data-go="projects">修改设置…</button></div>
+<article id="pack"><section><div class="row"><div class="grow"><small>跨平台桌面安装包</small><h2 id="packName"></h2></div><button class="textBtn" data-go="projects">修改设置…</button></div>
 <dl class="flow"><div><dt>初始化脚本</dt><dd id="scanState"></dd></div><div><dt>构建依赖</dt><dd id="buildState"></dd></div></dl>
 <div class="packOptions"><div><label><input type="checkbox" id="sign" disabled>签名启动器和安装包</label><p class="sub" id="signHint"></p></div>
 <div><label><input type="checkbox" id="force">强制重新编译</label><p id="reuseInfo" class="sub"></p></div></div>
 <div id="kitBox"><span>运行库</span><div class="grow"><b id="kit"></b><div id="estimate"></div><div id="space" role="status"></div></div></div>
-<div class="actions"><button id="publish" class="primary">构建并导出</button><button id="build">仅构建</button><button id="export">导出当前版本</button></div>
+<div class="actions"><button id="publish" class="primary">构建并导出</button><button id="build">仅构建</button><button id="export">导出当前版本</button><button id="exportMacOS" hidden>导出 macOS 应用</button></div>
 <p class="sub" id="payload"></p><p class="sub">只打包初始演示数据，不含本机新增记录和上传文件。请检查源码和 SQL 中的敏感信息，仅供内部使用。</p>
 <div class="actions minor"><button id="report">打开构建报告</button><button id="defaults">切回内置版本</button></div>
 </section>

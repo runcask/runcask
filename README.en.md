@@ -13,7 +13,7 @@
 > **Package local Java web & backend projects on macOS or Windows x64 into standalone, single-file Windows x64 `.exe` installers with local data persistence.**
 
 [![CI](https://github.com/runcask/runcask/actions/workflows/ci.yml/badge.svg)](https://github.com/runcask/runcask/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-1.6.1-18181b.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.7.0-18181b.svg)](CHANGELOG.md)
 [![Go](https://img.shields.io/badge/Go-1.25%2B%20stdlib%20only-00add8.svg)](#build-from-source)
 [![Builder](https://img.shields.io/badge/Builder-macOS%20%26%20Windows%20x64-333333.svg)](#quick-start)
 [![License](https://img.shields.io/badge/License-MIT-10695c.svg)](LICENSE)
@@ -45,7 +45,7 @@ Runcask is a **zero-external-Go-dependency** (pure Go standard library) cross-pl
 | Dimension | Supported |
 |---|---|
 | **Builder OS** | macOS 13+ (Apple Silicon & Intel) · Windows 10/11 x64 |
-| **Target Installer** | Windows x64 single-file `.exe` (macOS target installer planned in `v1.7.0`) |
+| **Target Installer** | Windows x64 single-file `.exe` · macOS standalone `.app.zip` |
 | **Java** | Java 8 / 17 / 21 / 25 |
 | **Build Systems** | Maven · Gradle (`gradlew` / `gradlew.bat` / portable Gradle 8 & 9) · Executable JAR / WAR |
 | **Frameworks** | Spring Boot · Quarkus (uber-jar) · Micronaut (shadowJar) · Standard Java HTTP |

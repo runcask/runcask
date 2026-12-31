@@ -16,8 +16,12 @@ type exportCheck struct {
 	Valid, MissingSide bool
 }
 
+func isExportArtifactName(name string) bool {
+	return filepath.Base(name) == name && (strings.HasSuffix(name, ".exe") || strings.HasSuffix(name, "-macOS.zip"))
+}
+
 func (p *profile) exported(name string) (artifact, error) {
-	if p != nil && filepath.Base(name) == name && strings.HasSuffix(name, ".exe") {
+	if p != nil && isExportArtifactName(name) {
 		for _, item := range p.Exports {
 			if item.Name == name {
 				return item, nil
@@ -46,7 +50,7 @@ func checkExport(ctx context.Context, dir string, item artifact) error {
 	return inspectExport(ctx, dir, item, false)
 }
 func inspectExport(ctx context.Context, dir string, item artifact, repair bool) error {
-	if filepath.Base(item.Name) != item.Name || !strings.HasSuffix(item.Name, ".exe") {
+	if !isExportArtifactName(item.Name) {
 		return errors.New("文件名异常")
 	}
 	path := filepath.Join(dir, item.Name)

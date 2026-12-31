@@ -196,3 +196,71 @@ func ICO(path string) ([]byte, error) {
 	head = binary.LittleEndian.AppendUint32(head, 22)
 	return append(head, b.Bytes()...), nil
 }
+
+func scaleSquare(src image.Image, n int) image.Image {
+	bounds := src.Bounds()
+	w, h := bounds.Dx(), bounds.Dy()
+	dst := image.NewNRGBA(image.Rect(0, 0, n, n))
+	for y := range n {
+		sy := bounds.Min.Y + (y*2+1)*h/(2*n)
+		for x := range n {
+			sx := bounds.Min.X + (x*2+1)*w/(2*n)
+			dst.Set(x, y, src.At(sx, sy))
+		}
+	}
+	return dst
+}
+
+// ICNS encodes a valid Apple .icns icon container using only PNG chunks.
+// When path is empty it renders the vector Runcask macOS icon at all standard sizes;
+// when path is set it validates and re-encodes only pixel data (stripping metadata).
+func ICNS(path string) ([]byte, error) {
+	var custom image.Image
+	if path != "" {
+		var err error
+		custom, err = normalize(path)
+		if err != nil {
+			return nil, err
+		}
+	}
+	sizes := []struct {
+		name string
+		n    int
+	}{
+		{"icp4", 16},
+		{"icp5", 32},
+		{"icp6", 64},
+		{"ic07", 128},
+		{"ic08", 256},
+	}
+	if custom == nil {
+		sizes = append(sizes,
+			struct {
+				name string
+				n    int
+			}{"ic09", 512},
+			struct {
+				name string
+				n    int
+			}{"ic10", 1024},
+		)
+	}
+	out := []byte("icns    ")
+	for _, sz := range sizes {
+		var img image.Image
+		if custom == nil {
+			img = MacLogo(sz.n)
+		} else {
+			img = scaleSquare(custom, sz.n)
+		}
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, img); err != nil {
+			return nil, err
+		}
+		out = append(out, sz.name...)
+		out = binary.BigEndian.AppendUint32(out, uint32(buf.Len()+8))
+		out = append(out, buf.Bytes()...)
+	}
+	binary.BigEndian.PutUint32(out[4:8], uint32(len(out)))
+	return out, nil
+}
